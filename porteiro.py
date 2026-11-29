@@ -1,0 +1,314 @@
+import argparse
+import base64
+import sqlite3
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from time import monotonic
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+
+BANCO = Path(__file__).with_name("cadastros.sqlite3")
+# Distâncias menores indicam maior semelhança no LBPH.
+LIMIAR_RECONHECIMENTO = 74.0
+QUADROS_PARA_CUMPRIMENTAR = 5
+SEGUNDOS_PARA_NOVA_VISITA = 10
+
+SCRIPT_FALA = """
+$ErrorActionPreference = 'Stop'
+$texto = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+$voz = New-Object -ComObject SAPI.SpVoice
+$portugues = $voz.GetVoices('Language=416')
+if ($portugues.Count -gt 0) {
+    $voz.Voice = $portugues.Item(0)
+}
+[void]$voz.Speak($texto, 16)
+"""
+
+
+def falar_cumprimento(nome):
+    # A frase segue pela entrada padrão como dados, preservando acentos e aspas.
+    frase = base64.b64encode(f"Olá, {nome}!".encode("utf-8")) + b"\n"
+    try:
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT_FALA],
+            input=frase,
+            capture_output=True,
+            check=True,
+            timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        print("Não foi possível reproduzir o cumprimento pelo áudio do Windows.", flush=True)
+
+
+def registrar_encontro(nome):
+    # Grava em UTC para manter a hora inequívoca mesmo se o fuso do PC mudar.
+    momento_utc = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    with closing(sqlite3.connect(BANCO)) as conexao, conexao:
+        conexao.execute("""
+            CREATE TABLE IF NOT EXISTS encontros (
+                id INTEGER PRIMARY KEY,
+                nome TEXT NOT NULL,
+                momento_utc TEXT NOT NULL
+            )
+        """)
+        conexao.execute(
+            "INSERT INTO encontros (nome, momento_utc) VALUES (?, ?)",
+            (nome, momento_utc),
+        )
+
+
+def mostrar_historico():
+    encontros = []
+    if BANCO.exists():
+        uri = BANCO.resolve().as_uri() + "?mode=ro"
+        try:
+            with closing(sqlite3.connect(uri, uri=True)) as conexao:
+                tabela = conexao.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'encontros'"
+                ).fetchone()
+                if tabela:
+                    encontros = conexao.execute(
+                        "SELECT nome, momento_utc FROM encontros ORDER BY momento_utc DESC, id DESC"
+                    ).fetchall()
+        except sqlite3.Error as erro:
+            raise SystemExit(f"Não foi possível consultar os encontros: {erro}") from erro
+
+    if not encontros:
+        print("Nenhum encontro registrado.")
+        return
+
+    print("Data e hora locais | Pessoa")
+    for nome, momento_utc in encontros:
+        momento_local = datetime.fromisoformat(momento_utc).astimezone()
+        print(f"{momento_local:%d/%m/%Y %H:%M:%S} | {nome}")
+
+
+class Cumprimentos:
+    def __init__(self):
+        self.quadros_seguidos = {}
+        self.ultimo_quadro_cumprimentado = {}
+
+    def atualizar(self, presentes, agora):
+        # Quem some em um quadro perde a sequência de confirmação.
+        self.quadros_seguidos = {
+            rotulo: self.quadros_seguidos.get(rotulo, 0) + 1 for rotulo in presentes
+        }
+        self.ultimo_quadro_cumprimentado = {
+            rotulo: instante
+            for rotulo, instante in self.ultimo_quadro_cumprimentado.items()
+            if agora - instante < SEGUNDOS_PARA_NOVA_VISITA
+        }
+        for rotulo, quadros in self.quadros_seguidos.items():
+            if rotulo in self.ultimo_quadro_cumprimentado:
+                # Renova a presença para não repetir enquanto a pessoa permanece.
+                self.ultimo_quadro_cumprimentado[rotulo] = agora
+            elif quadros >= QUADROS_PARA_CUMPRIMENTAR:
+                self.ultimo_quadro_cumprimentado[rotulo] = agora
+                yield rotulo
+
+
+def recortar_rosto(quadro, rosto):
+    x, y, largura, altura = rosto
+    # O fatiamento usa primeiro as linhas (y), depois as colunas (x).
+    return quadro[max(0, y):y + altura, max(0, x):x + largura]
+
+
+def preparar_rosto(cinza):
+    return cv2.resize(cinza, (128, 128), interpolation=cv2.INTER_AREA)
+
+
+def carregar_amostras(detector):
+    # O modo somente leitura preserva o cadastro e exige um banco existente.
+    uri = BANCO.resolve().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as conexao:
+            registros = conexao.execute(
+                "SELECT id, nome, imagem_png FROM amostras ORDER BY id"
+            ).fetchall()
+    except sqlite3.Error as erro:
+        raise SystemExit(f"Não foi possível ler os cadastros: {erro}") from erro
+
+    imagens, rotulos, nomes = [], [], []
+    for id_amostra, nome, png in registros:
+        cinza = None
+        if png:
+            cinza = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+        if cinza is not None:
+            # A borda dá contexto ao detector, pois o PNG já é um recorte apertado.
+            borda = cv2.copyMakeBorder(cinza, 15, 15, 15, 15, cv2.BORDER_REPLICATE)
+            rostos = detector.detectMultiScale(
+                borda, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30)
+            )
+            if len(rostos) == 1:
+                if nome not in nomes:
+                    nomes.append(nome)
+                imagens.append(preparar_rosto(cinza))
+                rotulos.append(nomes.index(nome))
+                continue
+        print(f"Amostra {id_amostra} ignorada: recorte inválido ou sem um único rosto.")
+    return imagens, np.array(rotulos, dtype=np.int32), nomes
+
+
+def desenhar_nomes(quadro, nomes_na_tela, fonte):
+    imagem = Image.fromarray(cv2.cvtColor(quadro, cv2.COLOR_BGR2RGB))
+    desenho = ImageDraw.Draw(imagem)
+    for x, y, nome in nomes_na_tela:
+        largura = desenho.textlength(nome, font=fonte)
+        x = max(0, min(x, imagem.width - int(largura) - 6))
+        topo = y - 28 if y >= 28 else y + 2
+        desenho.rectangle((x, topo, x + largura + 6, topo + 25), fill="black")
+        desenho.text((x + 3, topo + 2), nome, font=fonte, fill="white")
+    return cv2.cvtColor(np.asarray(imagem), cv2.COLOR_RGB2BGR)
+
+
+def salvar_amostra(nome, quadro, rosto):
+    recorte = recortar_rosto(quadro, rosto)
+    sucesso, imagem = cv2.imencode(".png", recorte)
+    if not sucesso:
+        print("Não foi possível preparar a imagem. Tente novamente.")
+        return
+
+    # O PNG e o nome são gravados juntos em uma transação.
+    with closing(sqlite3.connect(BANCO)) as conexao, conexao:
+        conexao.execute("""
+            CREATE TABLE IF NOT EXISTS amostras (
+                id INTEGER PRIMARY KEY,
+                nome TEXT NOT NULL,
+                imagem_png BLOB NOT NULL
+            )
+        """)
+        conexao.execute(
+            "INSERT INTO amostras (nome, imagem_png) VALUES (?, ?)",
+            (nome, imagem.tobytes()),
+        )
+        total, = conexao.execute(
+            "SELECT COUNT(*) FROM amostras WHERE nome = ?", (nome,)
+        ).fetchone()
+    print(f"Amostra salva para {nome}. Total: {total}.", flush=True)
+
+
+def executar(indice_camera, nome=None, reconhecer=False):
+    # O OpenCV já inclui um classificador treinado para rostos de frente.
+    caminho_modelo = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+    detector = cv2.CascadeClassifier(str(caminho_modelo))
+    if detector.empty():
+        raise SystemExit("Não foi possível carregar o detector de rostos.")
+
+    if reconhecer:
+        imagens, rotulos, nomes = carregar_amostras(detector)
+        if not imagens:
+            raise SystemExit("Cadastre amostras válidas antes de iniciar o reconhecimento.")
+        reconhecedor = cv2.face.LBPHFaceRecognizer_create(threshold=LIMIAR_RECONHECIMENTO)
+        reconhecedor.train(imagens, rotulos)
+        try:
+            fonte = ImageFont.truetype("arial.ttf", 18)
+        except OSError:
+            fonte = ImageFont.load_default(size=18)
+        print(f"Reconhecimento pronto com {len(imagens)} amostras de {len(nomes)} cadastro(s).")
+
+    camera = cv2.VideoCapture(indice_camera)
+    cumprimentos = Cumprimentos() if reconhecer else None
+    fila_fala = ThreadPoolExecutor(max_workers=1) if reconhecer else None
+    janela = "Porteiro Inteligente - pressione Q para sair"
+    if nome:
+        janela = "Porteiro Inteligente - C para capturar, Q para sair"
+    try:
+        if not camera.isOpened():
+            raise SystemExit(
+                f"Não foi possível abrir a câmera {indice_camera}. "
+                "Confira a conexão e as permissões ou tente outro índice com --camera."
+            )
+
+        while True:
+            # read() devolve um indicador de sucesso e a imagem capturada.
+            sucesso, quadro = camera.read()
+            if not sucesso:
+                raise SystemExit("Não foi possível ler um quadro da câmera.")
+
+            # A detecção usa tons de cinza. A janela exibe o quadro colorido.
+            cinza = cv2.cvtColor(quadro, cv2.COLOR_BGR2GRAY)
+            rostos = detector.detectMultiScale(
+                cinza, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30)
+            )
+
+            # No cadastro, desenha em uma cópia para salvar o rosto sem a moldura.
+            exibicao = quadro.copy() if nome else quadro
+            nomes_na_tela = []
+            presentes = set()
+            # Cada detecção contém o canto superior esquerdo, a largura e a altura.
+            for x, y, largura, altura in rostos:
+                cv2.rectangle(
+                    exibicao, (x, y), (x + largura, y + altura), (0, 255, 0), 2
+                )
+                if reconhecer:
+                    recorte = recortar_rosto(cinza, (x, y, largura, altura))
+                    rotulo, _ = reconhecedor.predict(preparar_rosto(recorte))
+                    nome_exibido = nomes[rotulo] if rotulo >= 0 else "Desconhecido"
+                    nomes_na_tela.append((x, y, nome_exibido))
+                    if rotulo >= 0:
+                        presentes.add(rotulo)
+
+            if nomes_na_tela:
+                exibicao = desenhar_nomes(exibicao, nomes_na_tela, fonte)
+            if cumprimentos is not None:
+                for rotulo in cumprimentos.atualizar(presentes, monotonic()):
+                    try:
+                        registrar_encontro(nomes[rotulo])
+                    except sqlite3.Error as erro:
+                        print(f"Não foi possível registrar o encontro: {erro}", flush=True)
+                    # Uma tarefa por vez mantém o áudio em ordem e o vídeo responsivo.
+                    fila_fala.submit(falar_cumprimento, nomes[rotulo])
+            cv2.imshow(janela, exibicao)
+            # waitKey também permite que o OpenCV processe os eventos da janela.
+            tecla = cv2.waitKey(1)
+            if tecla in (ord("q"), ord("Q")):
+                break
+            if cv2.getWindowProperty(janela, cv2.WND_PROP_VISIBLE) < 1:
+                break
+            if nome and tecla in (ord("c"), ord("C")):
+                if len(rostos) == 1:
+                    try:
+                        salvar_amostra(nome, quadro, rostos[0])
+                    except (sqlite3.Error, cv2.error) as erro:
+                        print(f"Falha ao salvar a amostra: {erro}", flush=True)
+                else:
+                    print("Deixe exatamente um rosto visível e pressione C novamente.", flush=True)
+    finally:
+        # Libera a webcam e fecha a janela mesmo se ocorrer um erro.
+        camera.release()
+        cv2.destroyAllWindows()
+        if fila_fala is not None:
+            fila_fala.shutdown(wait=False, cancel_futures=True)
+
+
+def main():
+    argumentos = argparse.ArgumentParser(description="Detecta rostos ao vivo na webcam.")
+    argumentos.add_argument(
+        "--camera", type=int, default=0, help="índice da webcam (padrão: 0)"
+    )
+    modo = argumentos.add_mutually_exclusive_group()
+    modo.add_argument("--cadastrar", metavar="NOME", help="ativa a captura de amostras com C")
+    modo.add_argument("--reconhecer", action="store_true", help="exibe os nomes dos rostos reconhecidos")
+    modo.add_argument("--historico", action="store_true", help="lista os encontros registrados no SQLite")
+    opcoes = argumentos.parse_args()
+    if opcoes.historico:
+        mostrar_historico()
+        return
+
+    nome = opcoes.cadastrar
+    if nome is not None:
+        nome = nome.strip()
+        if not nome:
+            argumentos.error("informe um nome para o cadastro")
+    executar(opcoes.camera, nome, opcoes.reconhecer)
+
+
+if __name__ == "__main__":
+    main()
