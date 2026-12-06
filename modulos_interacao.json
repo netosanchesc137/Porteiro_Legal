@@ -1,0 +1,56 @@
+{
+  "intervalo_segundos": 60,
+  "modulos": {
+    "saudacoes": {"modos": ["normal"], "chegada": ["Boas-vindas, {nome}!", "Que bom ver você, {nome}!"]},
+    "historico": {"modos": ["normal", "festa"],"permanencia": ["Que bom ter você por aqui, {nome}! {historico}","{nome}, olhei meu registro de visitas. {historico}"]},
+    "despedida": {"modos": ["normal"], "saida": ["Até logo, {nome}!", "Até a próxima, {nome}!"]},
+    "festa": {"modos": ["festa"],"chegada": ["A festa ganhou mais uma pessoa! Bem-vindo, {nome}!", "Que bom que você chegou, {nome}!"],
+      "permanencia": ["{nome}, já encontrou a mesa dos petiscos?", "Espero que esteja curtindo a festa, {nome}!"],
+      "saida": ["Valeu por vir à festa, {nome}! Até a próxima!", "Obrigado por animar a festa, {nome}! Boa volta!"]
+    },
+
+    "brincadeira": {
+      "modos": ["festa"],
+      "permanencia": [
+        "{nome}, hoje eu quase bati meu recorde de boas-vindas!",
+        "Se eu piscar, é só a câmera ajustando o foco."
+      ]
+    },
+
+    "brincadeira_homens": {
+      "modos": ["festa"],
+      "permanencia": [
+        "{nome}, cuidado com a bebida!",
+        "Lembre-se de se hidratar, {nome}!",
+        "Não exagere na bebida, {nome}!",
+        "Você está bebendo pouco, {nome}!"
+      ]
+    },
+
+    "brincadeira_mulheres": {
+      "modos": ["festa"],
+      "permanencia": [
+        "{nome}, trate bem seu marido, deixe ele beber.",
+        "Tô achando que {nome} está bebendo pouco.",
+        "Cante uma música, {nome}, você é profissional!"
+      ]
+    },
+
+    "minha_esposa": {
+      "modos": ["moradores"],
+      "chegada": ["Oi, Ireide! Que bom que você chegou.", "Bem-vinda, meu amor!"],
+      "permanencia": ["Ireide, como está seu dia?", "Espero que seu dia esteja indo bem, meu amor!"],
+      "saida": ["Até logo, Ireide!", "Até daqui a pouco, meu amor!"]
+    },
+
+    "morador_neto": {
+      "modos": ["moradores"],
+      "chegada": ["Bem-vindo de volta, Neto!", "Oi, Neto! Que bom que chegou."],
+      "permanencia": ["Como está seu dia, Neto?", "Tudo em ordem por aqui, Neto!"],
+      "saida": ["Até logo, Neto!", "Boa saída, Neto! Até a volta."]
+    },
+
+    "criancas": {"modos": ["festa"], "permanencia": ["{nome}, quantas estrelas você consegue imaginar agora?", "Lá vai um desafio, {nome}: pense no seu animal favorito!"]},
+    "esposa_dos_amigos": {"modos": ["normal"], "chegada": ["Bem-vinda, {nome}! Fique à vontade.", "Que bom receber você, {nome}!"]}
+  }
+}

@@ -12,6 +12,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from interacoes import MODOS, Interacoes, atribuir_modulos, editar_perfil, ler_modulos, ler_perfis
+
 
 BANCO = Path(__file__).with_name("cadastros.sqlite3")
 # Distâncias menores indicam maior semelhança no LBPH.
@@ -31,9 +33,9 @@ if ($portugues.Count -gt 0) {
 """
 
 
-def falar_cumprimento(nome):
+def falar(texto):
     # A frase segue pela entrada padrão como dados, preservando acentos e aspas.
-    frase = base64.b64encode(f"Olá, {nome}!".encode("utf-8")) + b"\n"
+    frase = base64.b64encode(texto.encode("utf-8")) + b"\n"
     try:
         subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT_FALA],
@@ -44,7 +46,7 @@ def falar_cumprimento(nome):
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
     except (OSError, subprocess.SubprocessError):
-        print("Não foi possível reproduzir o cumprimento pelo áudio do Windows.", flush=True)
+        print("Não foi possível reproduzir a frase pelo áudio do Windows.", flush=True)
 
 
 def registrar_encontro(nome):
@@ -58,10 +60,17 @@ def registrar_encontro(nome):
                 momento_utc TEXT NOT NULL
             )
         """)
+        # Consulta antes de inserir para que a fala cite uma visita anterior.
+        anterior = conexao.execute(
+            "SELECT momento_utc FROM encontros WHERE nome = ? "
+            "ORDER BY momento_utc DESC, id DESC LIMIT 1",
+            (nome,),
+        ).fetchone()
         conexao.execute(
             "INSERT INTO encontros (nome, momento_utc) VALUES (?, ?)",
             (nome, momento_utc),
         )
+    return datetime.fromisoformat(anterior[0]).astimezone() if anterior else None
 
 
 def mostrar_historico():
@@ -94,17 +103,20 @@ class Cumprimentos:
     def __init__(self):
         self.quadros_seguidos = {}
         self.ultimo_quadro_cumprimentado = {}
+        self.encerradas = []
 
     def atualizar(self, presentes, agora):
         # Quem some em um quadro perde a sequência de confirmação.
         self.quadros_seguidos = {
             rotulo: self.quadros_seguidos.get(rotulo, 0) + 1 for rotulo in presentes
         }
-        self.ultimo_quadro_cumprimentado = {
-            rotulo: instante
+        self.encerradas = [
+            rotulo
             for rotulo, instante in self.ultimo_quadro_cumprimentado.items()
-            if agora - instante < SEGUNDOS_PARA_NOVA_VISITA
-        }
+            if agora - instante >= SEGUNDOS_PARA_NOVA_VISITA
+        ]
+        for rotulo in self.encerradas:
+            del self.ultimo_quadro_cumprimentado[rotulo]
         for rotulo, quadros in self.quadros_seguidos.items():
             if rotulo in self.ultimo_quadro_cumprimentado:
                 # Renova a presença para não repetir enquanto a pessoa permanece.
@@ -168,7 +180,7 @@ def desenhar_nomes(quadro, nomes_na_tela, fonte):
     return cv2.cvtColor(np.asarray(imagem), cv2.COLOR_RGB2BGR)
 
 
-def salvar_amostra(nome, quadro, rosto):
+def salvar_amostra(nome, quadro, rosto, modulos=None):
     recorte = recortar_rosto(quadro, rosto)
     sucesso, imagem = cv2.imencode(".png", recorte)
     if not sucesso:
@@ -188,13 +200,18 @@ def salvar_amostra(nome, quadro, rosto):
             "INSERT INTO amostras (nome, imagem_png) VALUES (?, ?)",
             (nome, imagem.tobytes()),
         )
+        if modulos is not None:
+            atribuir_modulos(conexao, nome, modulos)
         total, = conexao.execute(
             "SELECT COUNT(*) FROM amostras WHERE nome = ?", (nome,)
         ).fetchone()
     print(f"Amostra salva para {nome}. Total: {total}.", flush=True)
+    if modulos is not None:
+        print(f"Módulos de {nome}: {', '.join(modulos) or 'nenhum'}", flush=True)
+    return True
 
 
-def executar(indice_camera, nome=None, reconhecer=False):
+def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, modo_interacao="normal"):
     # O OpenCV já inclui um classificador treinado para rostos de frente.
     caminho_modelo = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
     detector = cv2.CascadeClassifier(str(caminho_modelo))
@@ -207,18 +224,25 @@ def executar(indice_camera, nome=None, reconhecer=False):
             raise SystemExit("Cadastre amostras válidas antes de iniciar o reconhecimento.")
         reconhecedor = cv2.face.LBPHFaceRecognizer_create(threshold=LIMIAR_RECONHECIMENTO)
         reconhecedor.train(imagens, rotulos)
+        intervalo, modulos = ler_modulos(modo_interacao)
+        with closing(sqlite3.connect(BANCO.resolve().as_uri() + "?mode=ro", uri=True)) as conexao:
+            interacoes = Interacoes(intervalo, modulos, ler_perfis(conexao))
         try:
             fonte = ImageFont.truetype("arial.ttf", 18)
         except OSError:
             fonte = ImageFont.load_default(size=18)
         print(f"Reconhecimento pronto com {len(imagens)} amostras de {len(nomes)} cadastro(s).")
+        print(f"Modo de interação: {modo_interacao}.")
 
     camera = cv2.VideoCapture(indice_camera)
     cumprimentos = Cumprimentos() if reconhecer else None
     fila_fala = ThreadPoolExecutor(max_workers=1) if reconhecer else None
+    ultima_fala = None
     janela = "Porteiro Inteligente - pressione Q para sair"
     if nome:
         janela = "Porteiro Inteligente - C para capturar, Q para sair"
+    elif reconhecer:
+        janela = f"Porteiro Inteligente - modo {modo_interacao} - Q para sair"
     try:
         if not camera.isOpened():
             raise SystemExit(
@@ -258,13 +282,27 @@ def executar(indice_camera, nome=None, reconhecer=False):
             if nomes_na_tela:
                 exibicao = desenhar_nomes(exibicao, nomes_na_tela, fonte)
             if cumprimentos is not None:
-                for rotulo in cumprimentos.atualizar(presentes, monotonic()):
+                agora = monotonic()
+                chegadas = list(cumprimentos.atualizar(presentes, agora))
+                for rotulo in cumprimentos.encerradas:
+                    frase = interacoes.saida(nomes[rotulo])
+                    if frase:
+                        ultima_fala = fila_fala.submit(falar, frase)
+                for rotulo in chegadas:
+                    encontro_anterior = None
                     try:
-                        registrar_encontro(nomes[rotulo])
+                        encontro_anterior = registrar_encontro(nomes[rotulo])
                     except sqlite3.Error as erro:
                         print(f"Não foi possível registrar o encontro: {erro}", flush=True)
                     # Uma tarefa por vez mantém o áudio em ordem e o vídeo responsivo.
-                    fila_fala.submit(falar_cumprimento, nomes[rotulo])
+                    frase = interacoes.chegada(nomes[rotulo], agora, encontro_anterior)
+                    ultima_fala = fila_fala.submit(falar, frase)
+                for rotulo in sorted(presentes):
+                    if ultima_fala is not None and not ultima_fala.done():
+                        break
+                    frase = interacoes.permanencia(nomes[rotulo], agora)
+                    if frase:
+                        ultima_fala = fila_fala.submit(falar, frase)
             cv2.imshow(janela, exibicao)
             # waitKey também permite que o OpenCV processe os eventos da janela.
             tecla = cv2.waitKey(1)
@@ -275,7 +313,8 @@ def executar(indice_camera, nome=None, reconhecer=False):
             if nome and tecla in (ord("c"), ord("C")):
                 if len(rostos) == 1:
                     try:
-                        salvar_amostra(nome, quadro, rostos[0])
+                        if salvar_amostra(nome, quadro, rostos[0], modulos_cadastro):
+                            modulos_cadastro = None
                     except (sqlite3.Error, cv2.error) as erro:
                         print(f"Falha ao salvar a amostra: {erro}", flush=True)
                 else:
@@ -297,17 +336,42 @@ def main():
     modo.add_argument("--cadastrar", metavar="NOME", help="ativa a captura de amostras com C")
     modo.add_argument("--reconhecer", action="store_true", help="exibe os nomes dos rostos reconhecidos")
     modo.add_argument("--historico", action="store_true", help="lista os encontros registrados no SQLite")
+    modo.add_argument("--editar-perfil", metavar="NOME", help="atualiza os módulos de um cadastro existente")
+    argumentos.add_argument("--modulos", nargs="*", metavar="MÓDULO", help="módulos a atribuir ao cadastro")
+    argumentos.add_argument("--modo", choices=MODOS, help="modo de interação do reconhecimento (padrão: normal)")
     opcoes = argumentos.parse_args()
-    if opcoes.historico:
-        mostrar_historico()
-        return
-
-    nome = opcoes.cadastrar
+    if opcoes.modo is not None and not opcoes.reconhecer:
+        argumentos.error("--modo exige --reconhecer")
+    nome = opcoes.cadastrar if opcoes.editar_perfil is None else opcoes.editar_perfil
     if nome is not None:
         nome = nome.strip()
         if not nome:
             argumentos.error("informe um nome para o cadastro")
-    executar(opcoes.camera, nome, opcoes.reconhecer)
+    if opcoes.modulos is not None:
+        if nome is None:
+            argumentos.error("--modulos exige --cadastrar ou --editar-perfil")
+        _, modulos = ler_modulos()
+        desconhecidos = set(opcoes.modulos) - modulos.keys()
+        if desconhecidos:
+            argumentos.error(f"módulos desconhecidos: {', '.join(sorted(desconhecidos))}")
+
+    if opcoes.editar_perfil is not None:
+        if opcoes.modulos is None:
+            argumentos.error("informe --modulos seguido dos módulos desejados ou vazio para removê-los")
+        if not BANCO.is_file():
+            raise SystemExit("Nenhum cadastro encontrado.")
+        try:
+            with closing(sqlite3.connect(BANCO)) as conexao, conexao:
+                editar_perfil(conexao, nome, opcoes.modulos)
+        except sqlite3.Error as erro:
+            raise SystemExit(f"Não foi possível atualizar o perfil: {erro}") from erro
+        print(f"Módulos de {nome}: {', '.join(opcoes.modulos) or 'nenhum'}")
+        return
+    if opcoes.historico:
+        mostrar_historico()
+        return
+
+    executar(opcoes.camera, nome, opcoes.reconhecer, opcoes.modulos, opcoes.modo or "normal")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,60 @@ Use o mesmo comando `--reconhecer` com o volume do Windows ligado. Após cinco q
 
 A classe `Cumprimentos` mantém uma contagem de quadros consecutivos e o horário da última detecção de cada pessoa já cumprimentada. A síntese de voz do Windows (SAPI) roda em uma tarefa separada, enquanto o laço principal continua lendo a câmera.
 
+## Personalizar as interações
+
+Para cadastrar outra pessoa, informe seu nome e os módulos desejados. Pressione **C** para salvar cada amostra e **Q** para sair. Os módulos são gravados no SQLite junto com a primeira amostra.
+
+```powershell
+.\.venv\Scripts\python.exe .\porteiro.py --cadastrar "Ana" --modulos saudacoes historico despedida
+```
+
+Para atualizar uma pessoa já cadastrada, use o nome exato do cadastro. O comando substitui a lista anterior. Para limpar a lista, deixe `--modulos` vazio.
+
+```powershell
+.\.venv\Scripts\python.exe .\porteiro.py --editar-perfil "Ana" --modulos festa despedida
+```
+
+Edite `modulos_interacao.json` para incluir módulos ou frases. Use `{nome}` onde quiser inserir o nome da pessoa.
+
+- **Chegada (`chegada`)** escolhe uma frase entre os módulos atribuídos quando a visita é confirmada. Sem frase de chegada, o programa diz “Olá, [nome]!”.
+- **Permanência (`permanencia`)** escolhe uma frase espontânea enquanto a pessoa estiver sendo reconhecida. `intervalo_segundos` define o intervalo mínimo por pessoa, contado desde a chegada ou desde que a última frase espontânea foi agendada. O padrão é 60 segundos. Se o áudio estiver ocupado, espera até ficar livre.
+- **Saída (`saida`)** escolhe uma frase após 10 segundos sem reconhecer a pessoa. A webcam precisa continuar aberta para detectar a saída.
+
+Quando há mais de uma opção no mesmo evento, o programa sorteia uma frase e evita repetir a última. Reinicie o modo `--reconhecer` para aplicar alterações nos módulos ou perfis.
+
+### Escolher entre normal, festa e moradores
+
+Inclua no mesmo perfil os módulos que a pessoa pode usar nos dois momentos. Por exemplo:
+
+```powershell
+.\.venv\Scripts\python.exe .\porteiro.py --editar-perfil "Ana" --modulos saudacoes historico despedida festa brincadeira brincadeira_mulheres
+```
+
+O reconhecimento abre no modo normal por padrão. Para uma festa, feche a janela com **Q** e rode:
+
+```powershell
+.\.venv\Scripts\python.exe .\porteiro.py --reconhecer --modo festa
+```
+
+Para voltar ao modo normal, use `--reconhecer --modo normal`. O modo selecionado aparece no título da janela.
+
+| Modo | Chegada | Permanência | Saída |
+| --- | --- | --- | --- |
+| Normal | `saudacoes` | `historico` | `despedida` |
+| Festa | `festa` | `historico`, `festa`, `brincadeira`, `brincadeira_homens` ou `brincadeira_mulheres` | `festa` agradece pela presença |
+| Moradores | Saudação de Ireide ou Neto | Frases de Ireide ou Neto | Despedida de Ireide ou Neto |
+
+O módulo `historico` usa `{historico}` para citar a data e a hora do encontro anterior. Se for a primeira visita no banco, a fala informa isso.
+
+Para o modo moradores, atribua `minha_esposa` à Ireide e `morador_neto` ao Neto usando o nome exato de cada cadastro. Inclua na lista também os módulos que quiser manter para os demais modos. Depois, rode:
+
+```powershell
+.\.venv\Scripts\python.exe .\porteiro.py --reconhecer --modo moradores
+```
+
+O campo `modos` no JSON define onde cada módulo pode tocar. Se esse campo for omitido, o módulo fica disponível em todos os modos. Os módulos opcionais `criancas` e `esposa_dos_amigos` ficam disponíveis em festa e normal, respectivamente.
+
 ## Consultar o histórico de encontros
 
 O modo `--reconhecer` registra um encontro quando confirma uma nova visita, no mesmo momento em que agenda o cumprimento. O nome, a data e a hora ficam na tabela `encontros` do arquivo local `cadastros.sqlite3`. A tabela é criada no primeiro encontro registrado.
