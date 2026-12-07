@@ -1,5 +1,43 @@
 # Porteiro Inteligente
 
+## Abrir o aplicativo desktop
+
+No PowerShell, após instalar as dependências, execute:
+
+```powershell
+.\.venv\Scripts\pythonw.exe .\desktop.pyw
+```
+
+A abertura exibe uma apresentação breve e passa para o Início maximizado. Selecione o **Perfil** da casa e use **Play** para ver todas as câmeras em um mosaico maximizado. Use **Stop** para encerrar a operação. Na lista da Home, o quadrado de vídeo fica verde quando há imagem e vermelho quando a câmera está em operação sem vídeo. O quadrado de reconhecimento fica verde ao reconhecer uma pessoa cadastrada. Os nomes aparecem ao lado, separados por vírgulas. Cinza indica inatividade. Alterações no perfil e nos cadastros passam a valer no próximo Play.
+
+Em **Atividade por ambiente**, logo abaixo dos botões da Home, acompanhe as etapas da entrada e as falas em cada cômodo. Em **Histórico → Interações**, as falas programadas entram na lista assim que são agendadas. Enquanto aguardam ou estão sendo reproduzidas, aparecem em **verde**. Quando terminam de tocar com sucesso, ficam em **preto**. A tabela mostra também as falhas e os cancelamentos. Nas linhas que aguardam, **Data** e **Hora** indicam a previsão. Nas falas reproduzidas, indicam o horário em que a reprodução começou.
+
+Para criar um atalho no Windows, use como destino os caminhos completos do `pythonw.exe` e de `desktop.pyw` e selecione `porteiro.ico` em **Alterar ícone**.
+
+No mosaico, cada vídeo é exibido como uma miniatura proporcional, sem cortes. O espaço livre em volta da imagem permite visualizar câmeras verticais e horizontais na mesma janela.
+
+- **Pessoas** inclui nome, apelido, relação, observações, caixas de seleção para os modos e captura facial. Selecione uma pessoa e clique em **Capturar rosto** para escolher uma câmera cadastrada ou a webcam local. Mantenha apenas um rosto no enquadramento. A janela salva 20 fotos com um intervalo de pelo menos meio segundo e fecha sozinha. Os recortes novos aparecem em **Ver fotos** junto das amostras anteriores.
+- **Câmeras** inclui vídeo, áudio e configuração ONVIF. Configure a entrada com o índice da webcam USB e selecione o microfone USB e o alto-falante do Windows. Para uma câmera Wi-Fi, informe a URL RTSP fornecida pelo equipamento. Após configurar ONVIF, use as setas ao lado da prévia para mover a câmera.
+- **Perfil** define nome, descrição e os modos disponíveis na casa. Ao marcar um modo, informe o intervalo dele em minutos, como `0,5` para 30 segundos.
+- **Modos e frases** reúne as falas de cada modo em uma lista. Digite uma frase por linha. Use `{nome}` ou `{historico}` para incluir o nome e a visita anterior.
+- **Histórico** registra a entrada e a saída com a câmera que confirmou o evento. Uma câmera de permanência pode confirmar a chegada se a de entrada ainda não tiver confirmado. Quando há câmera de saída configurada, a visita fica aberta até ser reconhecida nela. Sem câmera de saída, a visita termina por ausência. Excluir uma pessoa remove suas amostras e seu perfil e preserva as linhas históricas.
+
+Em **Pessoas**, use **Ver fotos** em um cadastro validado ou **Ver rostos** em uma pendência. A galeria mostra até 120 fotos por página. Clique nas fotos para selecioná-las e use **Excluir fotos** no canto inferior direito. Reinicie a operação para o reconhecimento carregar as amostras atualizadas.
+
+Em **Áudio → Novo dispositivo**, selecione **Microfone** ou **Alto-falante** antes de abrir a lista do Windows. Em **Câmeras → Áudio**, vincule os dispositivos diretamente à câmera ou deixe que ela use os dispositivos do seu ambiente. Use **Testar microfone** e depois **Ouvir teste** para ouvir a gravação temporária pela saída padrão do Windows.
+
+Em **Ambientes**, cadastre espaços como Entrada ou Sala e selecione suas câmeras, microfone, alto-falante e modos. Uma frase programada exige que o modo esteja marcado no perfil ativo, no ambiente e no cadastro de uma pessoa reconhecida naquele ambiente. O alto-falante do ambiente reproduz a frase. Marque **Receber avisos da entrada neste alto-falante** na Sala ou em outro cômodo interno para receber avisos da porta. Esse aviso funciona mesmo em ambientes sem câmera cadastrada.
+
+Na entrada, o porteiro detecta uma pessoa pelo corpo ou pelo rosto e diz “Olá, olhe para a câmera, por favor”. Com o cadastro automático habilitado, aguarda um rosto desconhecido para pedir o nome, em uma fala separada. O microfone escuta por quatro segundos para o nome e por três segundos para cada confirmação. Responda depois de ouvir “Pode responder”. Quando ouve “sim”, registra o nome e agradece. Quando ouve “não”, pede o nome novamente. Se a confirmação ficar inconclusiva, repete uma vez a pergunta sobre o mesmo nome antes de pedir outro. Depois de três tentativas de colher o nome sem confirmação, atribui um nome provisório, como **Não identificado 1**.
+
+Depois da resposta na porta, o aplicativo repete **três vezes** o aviso nos alto-falantes dos ambientes que recebem avisos e nas câmeras de permanência ainda sem ambiente. Saídas iguais recebem um único conjunto de três avisos. O aviso cita o nome quando a pessoa é reconhecida ou confirma o nome durante o cadastro. Se as tentativas terminarem sem confirmação, o aviso informa que há uma pessoa aguardando. A Home mostra a etapa da conversa e problemas de áudio. Quando o microfone falha, o diálogo é interrompido e as fotos ficam disponíveis para revisão com o nome em branco.
+
+Enquanto vê um único rosto desconhecido, o sistema recolhe até 20 imagens para revisão. O áudio é transcrito em memória e descartado. Se o rosto for reconhecido durante a coleta, o sistema cancela a pendência e segue com a recepção da pessoa cadastrada. As demais amostras ficam em **Pessoas → Cadastro pendente**, onde é possível corrigir o nome e validar ou excluir o cadastro.
+
+Para transcrever o nome em outra instalação, extraia o modelo em português para `.modelos/vosk-model-small-pt-0.3`. Se a transcrição falhar, o nome pode ser preenchido durante a revisão. O aviso é enviado às saídas do Windows configuradas para as câmeras de permanência. [Modelos oficiais do Vosk](https://alphacephei.com/vosk/models.html)
+
+O microfone de rede precisa de um fluxo de áudio no RTSP. As dependências incluem o FFmpeg usado para extrair esse áudio. O campo de alto-falante interno reserva essa saída e desativa o envio ao Windows para aquela câmera. O envio de fala diretamente à Sonoff, a abertura de fechadura e a identificação por voz ainda ficam pendentes. A prévia e o controle PTZ precisam de teste no equipamento e firmware instalados. [Recursos ONVIF e RTSP da Sonoff](https://sonoff.tech/blogs/news/how-to-add-security-camera-to-home-assistant)
+
 Protótipo local para Windows. Exibe o vídeo da webcam, desenha um retângulo verde ao redor de cada rosto frontal detectado e permite cadastrar e reconhecer pessoas pelo rosto.
 
 ## Instalar no PowerShell
@@ -86,45 +124,24 @@ Para atualizar uma pessoa já cadastrada, use o nome exato do cadastro. O comand
 .\.venv\Scripts\python.exe .\porteiro.py --editar-perfil "Ana" --modulos festa despedida
 ```
 
-Edite `modulos_interacao.json` para incluir módulos ou frases. Use `{nome}` onde quiser inserir o nome da pessoa.
+Em **Modos e frases**, escreva uma frase por linha. Por exemplo, `Olá, {Nome}! Você esteve aqui em {histórico última data} e combinamos que {Nome, Observação}.` Os marcadores aceitam maiúsculas e acentos.
 
-- **Chegada (`chegada`)** escolhe uma frase entre os módulos atribuídos quando a visita é confirmada. Sem frase de chegada, o programa diz “Olá, [nome]!”.
-- **Permanência (`permanencia`)** escolhe uma frase espontânea enquanto a pessoa estiver sendo reconhecida. `intervalo_segundos` define o intervalo mínimo por pessoa, contado desde a chegada ou desde que a última frase espontânea foi agendada. O padrão é 60 segundos. Se o áudio estiver ocupado, espera até ficar livre.
-- **Saída (`saida`)** escolhe uma frase após 10 segundos sem reconhecer a pessoa. A webcam precisa continuar aberta para detectar a saída.
+| Marcador | Informação inserida |
+| --- | --- |
+| `{nome}` | Nome da pessoa |
+| `{observação}` ou `{Nome, Observação}` | Observações cadastradas para a pessoa |
+| `{histórico}` | Resumo da visita anterior |
+| `{histórico última data}`, `{histórico última hora}` | Data ou hora da visita anterior |
+| `{histórico interação data}`, `{histórico interação hora}`, `{histórico interação ambiente}`, `{histórico interação câmera}`, `{histórico interação modo}`, `{histórico interação pessoa}`, `{histórico interação frase}` | Coluna correspondente da última fala reproduzida para a pessoa |
 
-Quando há mais de uma opção no mesmo evento, o programa sorteia uma frase e evita repetir a última. Reinicie o modo `--reconhecer` para aplicar alterações nos módulos ou perfis.
+### Configurar um perfil para festa ou culto
 
-### Escolher entre normal, festa e moradores
+1. Em **Perfil**, selecione **Festa**, marque `brincadeira_homens` e coloque **30** no campo ao lado. Você pode dar intervalos diferentes aos outros modos.
+2. Em **Ambientes**, marque o mesmo modo na **Sala**, com a câmera e o alto-falante vinculados. Em **Pessoas**, atribua o modo a quem pode ouvir essas brincadeiras.
+3. Selecione **Festa** na Home e inicie com **Play**. A primeira fala pode entrar na fila assim que uma pessoa elegível é reconhecida. As seguintes respeitam o intervalo de cada modo por ambiente. O sistema considera a pessoa presente por 60 minutos desde o último reconhecimento, até reconhecê-la em outro ambiente ou na câmera de saída.
+4. Para **Culto**, crie um perfil com os modos de saudação desejados e intervalos maiores. Use **Stop** e **Play** ao trocar de perfil.
 
-Inclua no mesmo perfil os módulos que a pessoa pode usar nos dois momentos. Por exemplo:
-
-```powershell
-.\.venv\Scripts\python.exe .\porteiro.py --editar-perfil "Ana" --modulos saudacoes historico despedida festa brincadeira brincadeira_mulheres
-```
-
-O reconhecimento abre no modo normal por padrão. Para uma festa, feche a janela com **Q** e rode:
-
-```powershell
-.\.venv\Scripts\python.exe .\porteiro.py --reconhecer --modo festa
-```
-
-Para voltar ao modo normal, use `--reconhecer --modo normal`. O modo selecionado aparece no título da janela.
-
-| Modo | Chegada | Permanência | Saída |
-| --- | --- | --- | --- |
-| Normal | `saudacoes` | `historico` | `despedida` |
-| Festa | `festa` | `historico`, `festa`, `brincadeira`, `brincadeira_homens` ou `brincadeira_mulheres` | `festa` agradece pela presença |
-| Moradores | Saudação de Ireide ou Neto | Frases de Ireide ou Neto | Despedida de Ireide ou Neto |
-
-O módulo `historico` usa `{historico}` para citar a data e a hora do encontro anterior. Se for a primeira visita no banco, a fala informa isso.
-
-Para o modo moradores, atribua `minha_esposa` à Ireide e `morador_neto` ao Neto usando o nome exato de cada cadastro. Inclua na lista também os módulos que quiser manter para os demais modos. Depois, rode:
-
-```powershell
-.\.venv\Scripts\python.exe .\porteiro.py --reconhecer --modo moradores
-```
-
-O campo `modos` no JSON define onde cada módulo pode tocar. Se esse campo for omitido, o módulo fica disponível em todos os modos. Os módulos opcionais `criancas` e `esposa_dos_amigos` ficam disponíveis em festa e normal, respectivamente.
+O aplicativo sorteia uma frase por modo e ordena a fila pelo horário previsto. Ele usa as alternativas disponíveis antes de repetir uma frase. Ao reconhecer a pessoa na saída, remove as falas pendentes para ela. O atendimento na porta e os avisos aos moradores continuam independentes desse agendamento.
 
 ## Consultar o histórico de encontros
 

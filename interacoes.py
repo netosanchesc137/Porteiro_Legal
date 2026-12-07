@@ -1,11 +1,14 @@
 import json
 import math
 import random
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 
 ARQUIVO = Path(__file__).with_name("modulos_interacao.json")
-EVENTOS = {"chegada", "permanencia", "saida"}
 MODOS = ("normal", "festa", "moradores")
 
 
@@ -21,23 +24,44 @@ def ler_modulos(modo=None):
         disponiveis = {}
         for modulo, configuracao in modulos.items():
             if not isinstance(configuracao, dict):
-                raise ValueError(f"eventos inválidos no módulo {modulo}")
+                raise ValueError(f"configuração inválida no modo {modulo}")
             modos = configuracao.get("modos", list(MODOS))
-            if not isinstance(modos, list) or not modos or any(item not in MODOS for item in modos):
-                raise ValueError(f"use normal, festa ou moradores em modos do módulo {modulo}")
-            eventos = {chave: valor for chave, valor in configuracao.items() if chave != "modos"}
-            if not eventos or eventos.keys() - EVENTOS:
-                raise ValueError(f"eventos inválidos no módulo {modulo}")
-            for frases in eventos.values():
-                if not isinstance(frases, list) or not frases or any(
-                    not isinstance(frase, str) or not frase.strip() for frase in frases
-                ):
-                    raise ValueError(f"inclua uma lista de frases no módulo {modulo}")
+            if not isinstance(modos, list) or any(not isinstance(item, str) for item in modos):
+                raise ValueError(f"perfis iniciais inválidos no modo {modulo}")
+            frases = configuracao.get("frases")
+            if frases is None:
+                # Lê catálogos antigos preservando a ordem e o conteúdo das frases.
+                frases = []
+                for chave in ("chegada", "permanencia", "saida"):
+                    antigas = configuracao.get(chave, [])
+                    if not isinstance(antigas, list):
+                        raise ValueError(f"lista de frases inválida no modo {modulo}")
+                    frases.extend(antigas)
+            if not isinstance(frases, list) or not frases or any(
+                not isinstance(frase, str) or not frase.strip() for frase in frases
+            ):
+                raise ValueError(f"inclua uma lista de frases no modo {modulo}")
             if modo is None or modo in modos:
-                disponiveis[modulo] = eventos
+                disponiveis[modulo] = frases
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as erro:
         raise SystemExit(f"Confira {ARQUIVO.name}: {erro}") from erro
     return intervalo, disponiveis
+
+
+def intervalos_perfil(conexao, nome, padrao, modos_iniciais):
+    tabela = conexao.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'momentos'"
+    ).fetchone()
+    if not tabela:
+        return {modo: padrao for modo in modos_iniciais}
+    perfil = conexao.execute("SELECT * FROM momentos WHERE nome = ?", (nome,)).fetchone()
+    if perfil is None:
+        return {modo: padrao for modo in modos_iniciais}
+    campos = [r[1] for r in conexao.execute("PRAGMA table_info(momentos)")]
+    dados = dict(zip(campos, perfil))
+    padrao = dados.get("intervalo_segundos") or padrao
+    definidos = json.loads(dados.get("intervalos_json") or "{}")
+    return {modo: definidos.get(modo, padrao) for modo in json.loads(dados["modulos_json"])}
 
 
 def atribuir_modulos(conexao, nome, modulos):
@@ -77,47 +101,122 @@ def editar_perfil(conexao, nome, modulos):
     atribuir_modulos(conexao, nome, modulos)
 
 
+@dataclass
+class FalaProgramada:
+    quando: float
+    sorteio: float
+    pessoa: str
+    original: str
+    frase: str
+    registro: int | None = None
+
+
 class Interacoes:
-    def __init__(self, intervalo, modulos, perfis):
-        self.intervalo = intervalo
+    def __init__(self, intervalos, modulos, perfis, observacoes=None, consultar_historico=None,
+                 cancelar_fala=None):
+        self.intervalos = intervalos
         self.modulos = modulos
         self.perfis = perfis
         self.proxima_fala = {}
         self.ultimas_frases = {}
+        self.frases_usadas = {}
+        self.fila = {}
         self.encontros_anteriores = {}
+        self.observacoes = observacoes or {}
+        self.consultar_historico = consultar_historico
+        self.cancelar_fala = cancelar_fala
 
-    def escolher(self, nome, evento):
-        frases = list(dict.fromkeys(
-            frase
-            for modulo in self.perfis.get(nome, [])
-            for frase in self.modulos.get(modulo, {}).get(evento, [])
-        ))
-        if not frases:
-            return None
-        chave = (nome, evento)
+    def escolher(self, modo, ambiente):
+        frases = self.modulos[modo]
+        chave = (ambiente, modo)
+        usadas = self.frases_usadas.setdefault(chave, set())
+        opcoes = [frase for frase in frases if frase not in usadas]
+        if not opcoes:
+            usadas.clear()
+            opcoes = frases
         anterior = self.ultimas_frases.get(chave)
-        opcoes = [frase for frase in frases if frase != anterior] or frases
-        frase = random.choice(opcoes)
-        self.ultimas_frases[chave] = frase
+        alternativas = [frase for frase in opcoes if frase != anterior]
+        return random.choice(alternativas or opcoes)
+
+    def renderizar(self, frase, nome):
         anterior = self.encontros_anteriores.get(nome)
         historico = "É o primeiro encontro que tenho registrado."
         if anterior is not None:
             historico = f"Nosso último encontro foi em {anterior:%d/%m/%Y}, às {anterior:%H:%M}."
-        return frase.replace("{historico}", historico).replace("{nome}", nome)
+        observacao = self.observacoes.get(nome) or "sem observação registrada"
+        campos = {
+            "nome": nome, "historico": historico,
+            "observacao": observacao, "nome, observacao": observacao,
+            "historico ultima data": anterior.strftime("%d/%m/%Y") if anterior else "data ainda não registrada",
+            "historico ultima hora": anterior.strftime("%H:%M") if anterior else "hora ainda não registrada",
+        }
+        ultima = None
 
-    def chegada(self, nome, agora, encontro_anterior=None):
-        self.proxima_fala[nome] = agora + self.intervalo
+        def substituir(marcador):
+            nonlocal ultima
+            texto = unicodedata.normalize("NFD", marcador.group(1).casefold())
+            chave = " ".join("".join(c for c in texto if not unicodedata.combining(c)).split())
+            if chave in campos:
+                return campos[chave]
+            prefixo = "historico interacao "
+            coluna = chave.removeprefix(prefixo)
+            if chave.startswith(prefixo) and coluna in ("data", "hora", "ambiente", "camera", "modo", "pessoa", "frase"):
+                if ultima is None:
+                    ultima = self.consultar_historico(nome) if self.consultar_historico else {}
+                if coluna in ("data", "hora") and ultima.get("momento_utc"):
+                    instante = datetime.fromisoformat(ultima["momento_utc"]).astimezone()
+                    return instante.strftime("%d/%m/%Y" if coluna == "data" else "%H:%M")
+                return ultima.get(coluna) or "sem registro"
+            return marcador.group(0)
+
+        return re.sub(r"\{([^{}]+)\}", substituir, frase)
+
+    def registrar_chegada(self, nome, encontro_anterior=None):
         self.encontros_anteriores[nome] = encontro_anterior
-        return self.escolher(nome, "chegada") or f"Olá, {nome}!"
 
-    def permanencia(self, nome, agora):
-        if agora < self.proxima_fala.get(nome, math.inf):
-            return None
-        self.proxima_fala[nome] = agora + self.intervalo
-        return self.escolher(nome, "permanencia")
-
-    def saida(self, nome):
-        self.proxima_fala.pop(nome, None)
-        frase = self.escolher(nome, "saida")
+    def registrar_saida(self, nome):
         self.encontros_anteriores.pop(nome, None)
-        return frase
+        for chave, fala in list(self.fila.items()):
+            if fala.pessoa == nome:
+                self.remover_da_fila(chave)
+
+    def remover_da_fila(self, chave):
+        fala = self.fila.pop(chave)
+        if self.cancelar_fala and fala.registro is not None:
+            self.cancelar_fala(fala.registro)
+
+    def emitir_se_previsto(self, ambiente, modos, presentes, agora, emitir, pode_emitir=None, agendar=None):
+        ativos = self.intervalos.keys() & self.modulos.keys() & modos
+        for modo in sorted(ativos):
+            chave = (ambiente, modo)
+            pessoas = sorted(nome for nome in presentes if modo in self.perfis.get(nome, ()))
+            fala = self.fila.get(chave)
+            if fala is not None and fala.pessoa not in pessoas:
+                self.remover_da_fila(chave)
+                fala = None
+            if not pessoas:
+                continue
+            if fala is None:
+                pessoa = random.choice(pessoas)
+                original = self.escolher(modo, ambiente)
+                quando = self.proxima_fala.get(chave, agora)
+                fala = FalaProgramada(quando, random.random(), pessoa, original, self.renderizar(original, pessoa))
+                if agendar is not None:
+                    fala.registro = agendar(modo, fala)
+                self.fila[chave] = fala
+        prontos = [(fala.quando, fala.sorteio, modo)
+                   for (local, modo), fala in self.fila.items()
+                   if local == ambiente and modo in ativos and fala.quando <= agora]
+        if prontos:
+            _, _, modo = min(prontos)
+            chave = (ambiente, modo)
+            fala = self.fila[chave]
+            if pode_emitir is not None and not pode_emitir(fala.pessoa):
+                return
+            # Atualiza os marcadores quando chega a hora, pois o histórico pode ter mudado.
+            fala.frase = self.renderizar(fala.original, fala.pessoa)
+            if emitir(modo, fala):
+                self.proxima_fala[chave] = agora + self.intervalos[modo]
+                self.ultimas_frases[chave] = fala.original
+                self.frases_usadas[chave].add(fala.original)
+                del self.fila[chave]

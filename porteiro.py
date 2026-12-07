@@ -1,5 +1,6 @@
 import argparse
 import base64
+import ctypes
 import sqlite3
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +13,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from interacoes import MODOS, Interacoes, atribuir_modulos, editar_perfil, ler_modulos, ler_perfis
+from interacoes import (MODOS, Interacoes, atribuir_modulos, editar_perfil, intervalos_perfil,
+                       ler_modulos, ler_perfis)
 
 
 BANCO = Path(__file__).with_name("cadastros.sqlite3")
@@ -24,35 +26,62 @@ SEGUNDOS_PARA_NOVA_VISITA = 10
 SCRIPT_FALA = """
 $ErrorActionPreference = 'Stop'
 $texto = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+$saida = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
 $voz = New-Object -ComObject SAPI.SpVoice
+if ($saida) {
+    $dispositivos = $voz.GetAudioOutputs()
+    $selecionado = $null
+    foreach ($item in $dispositivos) {
+        if ($item.Id -eq $saida -or $item.GetDescription() -eq $saida) {
+            $selecionado = $item
+            break
+        }
+    }
+    if (-not $selecionado) { throw 'Saida de audio nao encontrada' }
+    $voz.AudioOutput = $selecionado
+}
 $portugues = $voz.GetVoices('Language=416')
 if ($portugues.Count -gt 0) {
     $voz.Voice = $portugues.Item(0)
 }
+$voz.Rate = 2
 [void]$voz.Speak($texto, 16)
 """
 
 
-def falar(texto):
+def falar(texto, saida="", cancelar=None):
     # A frase segue pela entrada padrão como dados, preservando acentos e aspas.
-    frase = base64.b64encode(texto.encode("utf-8")) + b"\n"
+    frase = b"\n".join(base64.b64encode(valor.encode("utf-8")) for valor in (texto, saida)) + b"\n"
     try:
-        subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT_FALA],
-            input=frase,
-            capture_output=True,
-            check=True,
-            timeout=10,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        comando = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT_FALA]
+        if cancelar is None:
+            subprocess.run(comando, input=frase, capture_output=True, check=True, timeout=10,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            with subprocess.Popen(comando, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as processo:
+                limite = monotonic() + 10
+                entrada = frase
+                while True:
+                    if cancelar.is_set() or monotonic() >= limite:
+                        processo.kill()
+                        return False
+                    try:
+                        processo.communicate(input=entrada, timeout=.1)
+                        return processo.returncode == 0
+                    except subprocess.TimeoutExpired:
+                        entrada = None
     except (OSError, subprocess.SubprocessError):
         print("Não foi possível reproduzir a frase pelo áudio do Windows.", flush=True)
+        return False
+    return True
 
 
-def registrar_encontro(nome):
+def registrar_encontro(nome, evento="entrada", camera=""):
     # Grava em UTC para manter a hora inequívoca mesmo se o fuso do PC mudar.
     momento_utc = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     with closing(sqlite3.connect(BANCO)) as conexao, conexao:
+        conexao.execute("BEGIN IMMEDIATE")
         conexao.execute("""
             CREATE TABLE IF NOT EXISTS encontros (
                 id INTEGER PRIMARY KEY,
@@ -60,15 +89,20 @@ def registrar_encontro(nome):
                 momento_utc TEXT NOT NULL
             )
         """)
+        colunas = {coluna[1] for coluna in conexao.execute("PRAGMA table_info(encontros)")}
+        if "evento" not in colunas:
+            conexao.execute("ALTER TABLE encontros ADD COLUMN evento TEXT NOT NULL DEFAULT 'entrada'")
+        if "camera" not in colunas:
+            conexao.execute("ALTER TABLE encontros ADD COLUMN camera TEXT NOT NULL DEFAULT ''")
         # Consulta antes de inserir para que a fala cite uma visita anterior.
         anterior = conexao.execute(
-            "SELECT momento_utc FROM encontros WHERE nome = ? "
+            "SELECT momento_utc FROM encontros WHERE nome = ? AND evento = 'entrada' "
             "ORDER BY momento_utc DESC, id DESC LIMIT 1",
             (nome,),
         ).fetchone()
         conexao.execute(
-            "INSERT INTO encontros (nome, momento_utc) VALUES (?, ?)",
-            (nome, momento_utc),
+            "INSERT INTO encontros (nome, momento_utc, evento, camera) VALUES (?, ?, ?, ?)",
+            (nome, momento_utc, evento, camera),
         )
     return datetime.fromisoformat(anterior[0]).astimezone() if anterior else None
 
@@ -134,6 +168,17 @@ def recortar_rosto(quadro, rosto):
 
 def preparar_rosto(cinza):
     return cv2.resize(cinza, (128, 128), interpolation=cv2.INTER_AREA)
+
+
+def maximizar_janela(titulo):
+    if not hasattr(ctypes, "windll"):
+        return
+    encontrar = ctypes.windll.user32.FindWindowW
+    encontrar.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
+    encontrar.restype = ctypes.c_void_p
+    janela = encontrar(None, titulo)
+    if janela:
+        ctypes.windll.user32.ShowWindow(ctypes.c_void_p(janela), 3)
 
 
 def carregar_amostras(detector):
@@ -211,7 +256,8 @@ def salvar_amostra(nome, quadro, rosto, modulos=None):
     return True
 
 
-def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, modo_interacao="normal"):
+def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None,
+             modo_interacao="normal", modulos_momento=None):
     # O OpenCV já inclui um classificador treinado para rostos de frente.
     caminho_modelo = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
     detector = cv2.CascadeClassifier(str(caminho_modelo))
@@ -224,9 +270,13 @@ def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, 
             raise SystemExit("Cadastre amostras válidas antes de iniciar o reconhecimento.")
         reconhecedor = cv2.face.LBPHFaceRecognizer_create(threshold=LIMIAR_RECONHECIMENTO)
         reconhecedor.train(imagens, rotulos)
-        intervalo, modulos = ler_modulos(modo_interacao)
+        intervalo, modulos = ler_modulos()
+        _, iniciais = ler_modulos(modo_interacao)
         with closing(sqlite3.connect(BANCO.resolve().as_uri() + "?mode=ro", uri=True)) as conexao:
-            interacoes = Interacoes(intervalo, modulos, ler_perfis(conexao))
+            intervalos = intervalos_perfil(conexao, modo_interacao, intervalo, iniciais)
+            if modulos_momento is not None:
+                intervalos = {modo: intervalos.get(modo, intervalo) for modo in modulos_momento}
+            interacoes = Interacoes(intervalos, modulos, ler_perfis(conexao))
         try:
             fonte = ImageFont.truetype("arial.ttf", 18)
         except OSError:
@@ -234,7 +284,12 @@ def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, 
         print(f"Reconhecimento pronto com {len(imagens)} amostras de {len(nomes)} cadastro(s).")
         print(f"Modo de interação: {modo_interacao}.")
 
-    camera = cv2.VideoCapture(indice_camera)
+    if isinstance(indice_camera, str):
+        camera = cv2.VideoCapture(indice_camera, cv2.CAP_FFMPEG, [
+            cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000,
+        ])
+    else:
+        camera = cv2.VideoCapture(indice_camera)
     cumprimentos = Cumprimentos() if reconhecer else None
     fila_fala = ThreadPoolExecutor(max_workers=1) if reconhecer else None
     ultima_fala = None
@@ -246,10 +301,14 @@ def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, 
     try:
         if not camera.isOpened():
             raise SystemExit(
-                f"Não foi possível abrir a câmera {indice_camera}. "
+                "Não foi possível abrir a câmera selecionada. "
                 "Confira a conexão e as permissões ou tente outro índice com --camera."
             )
 
+        cv2.namedWindow(janela, cv2.WINDOW_NORMAL)
+        primeira_imagem = True
+        estado_captura = "C: salvar rosto  |  Q: sair"
+        amostras_sessao = 0
         while True:
             # read() devolve um indicador de sucesso e a imagem capturada.
             sucesso, quadro = camera.read()
@@ -285,9 +344,7 @@ def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, 
                 agora = monotonic()
                 chegadas = list(cumprimentos.atualizar(presentes, agora))
                 for rotulo in cumprimentos.encerradas:
-                    frase = interacoes.saida(nomes[rotulo])
-                    if frase:
-                        ultima_fala = fila_fala.submit(falar, frase)
+                    interacoes.registrar_saida(nomes[rotulo])
                 for rotulo in chegadas:
                     encontro_anterior = None
                     try:
@@ -295,15 +352,27 @@ def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, 
                     except sqlite3.Error as erro:
                         print(f"Não foi possível registrar o encontro: {erro}", flush=True)
                     # Uma tarefa por vez mantém o áudio em ordem e o vídeo responsivo.
-                    frase = interacoes.chegada(nomes[rotulo], agora, encontro_anterior)
-                    ultima_fala = fila_fala.submit(falar, frase)
-                for rotulo in sorted(presentes):
+                    interacoes.registrar_chegada(nomes[rotulo], encontro_anterior)
+                    ultima_fala = fila_fala.submit(falar, f"Olá, {nomes[rotulo]}!")
+
+                def emitir(_modo, fala):
+                    nonlocal ultima_fala
                     if ultima_fala is not None and not ultima_fala.done():
-                        break
-                    frase = interacoes.permanencia(nomes[rotulo], agora)
-                    if frase:
-                        ultima_fala = fila_fala.submit(falar, frase)
+                        return False
+                    ultima_fala = fila_fala.submit(falar, fala.frase)
+                    return True
+
+                ativos = {nomes[i] for i in presentes if i in cumprimentos.ultimo_quadro_cumprimentado}
+                interacoes.emitir_se_previsto("local", intervalos.keys(), ativos, agora, emitir)
+            if nome:
+                cv2.putText(exibicao, estado_captura, (10, 25), cv2.FONT_HERSHEY_SIMPLEX,
+                            .6, (0, 0, 0), 4, cv2.LINE_AA)
+                cv2.putText(exibicao, estado_captura, (10, 25), cv2.FONT_HERSHEY_SIMPLEX,
+                            .6, (255, 255, 255), 1, cv2.LINE_AA)
             cv2.imshow(janela, exibicao)
+            if primeira_imagem:
+                maximizar_janela(janela)
+                primeira_imagem = False
             # waitKey também permite que o OpenCV processe os eventos da janela.
             tecla = cv2.waitKey(1)
             if tecla in (ord("q"), ord("Q")):
@@ -315,9 +384,13 @@ def executar(indice_camera, nome=None, reconhecer=False, modulos_cadastro=None, 
                     try:
                         if salvar_amostra(nome, quadro, rostos[0], modulos_cadastro):
                             modulos_cadastro = None
+                            amostras_sessao += 1
+                            estado_captura = f"Fotos salvas nesta captura: {amostras_sessao}  |  C: salvar  Q: sair"
                     except (sqlite3.Error, cv2.error) as erro:
+                        estado_captura = "Falha ao salvar. Pressione C para tentar novamente."
                         print(f"Falha ao salvar a amostra: {erro}", flush=True)
                 else:
+                    estado_captura = "Deixe um rosto visivel e pressione C."
                     print("Deixe exatamente um rosto visível e pressione C novamente.", flush=True)
     finally:
         # Libera a webcam e fecha a janela mesmo se ocorrer um erro.
