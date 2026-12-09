@@ -37,12 +37,13 @@ from painel_local import CONFIGURACAO, ler_painel
 from usuarios_locais import autenticar, criar_conta, excluir_conta, listar_contas, preparar_usuarios
 from porteiro import falar, salvar_amostra
 from sensores import consultar_sensor, entidade_valida
+from tema_gamer import (FUNDO, NEON, ROXO, TEXTO, TEXTO_SUAVE, VERDE, VERMELHO,
+                         CINZA, aplicar_tema)
 from tuya_presenca import ler_configuracao, salvar_sensor, sugestao_sensor
 
 
 PASTA = Path(__file__).resolve().parent
 FUNCOES = ("Entrada", "Saída", "Permanência")
-FUNDO = "#edf2f5"
 AUDIO_TIPOS = {"Microfone": "microfone", "Alto-falante": "alto_falante"}
 AUDIO_PADRAO = "Padrão do Windows"
 
@@ -79,14 +80,7 @@ class Aplicativo:
         raiz.configure(bg=FUNDO)
         raiz.iconbitmap(default=str(PASTA / "porteiro.ico"))
         raiz.protocol("WM_DELETE_WINDOW", self.fechar)
-        estilo = ttk.Style()
-        estilo.theme_use("clam")
-        estilo.configure("TFrame", background=FUNDO)
-        estilo.configure("TLabel", background=FUNDO, foreground="#172c3c")
-        estilo.configure("TCheckbutton", background=FUNDO)
-        estilo.configure("Titulo.TLabel", font=("Segoe UI", 23, "bold"))
-        estilo.configure("TButton", padding=(12, 7), font=("Segoe UI", 10))
-        estilo.configure("Treeview", rowheight=28)
+        aplicar_tema(raiz)
 
         self.menu = tk.Menu(raiz)
         self.atalhos = [("Início", self.home)]
@@ -391,7 +385,7 @@ class Aplicativo:
             else:
                 selecionadas.add(i)
             botao.configure(relief="sunken" if i in selecionadas else "raised",
-                            bg="#2687c4" if i in selecionadas else FUNDO)
+                            bg=ROXO if i in selecionadas else FUNDO)
             mostrar_status()
 
         def mudar(delta):
@@ -406,7 +400,7 @@ class Aplicativo:
                              else janela.winfo_screenheight() - 110) - 20) // linhas - 14)
             inicio = pagina * capacidade
             for indice, (i, dados) in enumerate(fotos[inicio:inicio + capacidade]):
-                botao = tk.Button(galeria, bg="#2687c4" if i in selecionadas else FUNDO,
+                botao = tk.Button(galeria, bg=ROXO if i in selecionadas else FUNDO,
                                   relief="sunken" if i in selecionadas else "raised", borderwidth=3)
                 botao.configure(command=lambda i=i, b=botao: marcar(i, b))
                 try:
@@ -508,7 +502,7 @@ class Aplicativo:
         ttk.Button(acoes, text="Stop", command=self.parar_operacao).pack(side="left")
         faixa_status = ttk.Frame(bloco)
         faixa_status.pack(anchor="w", pady=(8, 0))
-        ttk.Label(faixa_status, text="Status do Sistema: ", font=("Segoe UI", 10, "bold")).pack(side="left")
+        ttk.Label(faixa_status, text="Status do Sistema: ", font=("Segoe UI", 10, "bold"), foreground=NEON).pack(side="left")
         rotulo_status = ttk.Label(faixa_status, textvariable=self.estado_operacao)
         rotulo_status.pack(side="left")
         quadro_atividade = ttk.LabelFrame(self.corpo, text="Atividade por ambiente", padding=8)
@@ -543,7 +537,7 @@ class Aplicativo:
             ttk.Label(monitor, text=nome).grid(row=linha, column=0, sticky="w", pady=4)
             quadrados = []
             for coluna in (1, 2, 3):
-                marcador = tk.Frame(monitor, width=15, height=15, bg="#9daab4")
+                marcador = tk.Frame(monitor, width=15, height=15, bg=CINZA)
                 marcador.grid(row=linha, column=coluna)
                 quadrados.append(marcador)
             pessoas = ttk.Label(monitor, text="—")
@@ -552,9 +546,9 @@ class Aplicativo:
 
         legenda = ttk.Frame(monitor)
         legenda.grid(row=len(marcadores) + 1, column=0, columnspan=5, sticky="w", pady=(9, 0))
-        for cor, texto in (("#2b9460", "Presença, vídeo ativo ou reconhecimento"),
-                           ("#bf4b4b", "Sem presença ou sem vídeo"),
-                           ("#9daab4", "Sensor indisponível, câmera parada ou sem reconhecimento")):
+        for cor, texto in ((VERDE, "Presença, vídeo ativo ou reconhecimento"),
+                           (VERMELHO, "Sem presença ou sem vídeo"),
+                           (CINZA, "Sensor indisponível, câmera parada ou sem reconhecimento")):
             tk.Frame(legenda, width=13, height=13, bg=cor).pack(side="left")
             ttk.Label(legenda, text=texto).pack(side="left", padx=(5, 14))
 
@@ -562,12 +556,12 @@ class Aplicativo:
             if not monitor.winfo_exists():
                 return
             atualizar_atividades()
-            rotulo_status.configure(foreground="#15733e" if self.estado_operacao.get() == "Em operação" else "#223441")
+            rotulo_status.configure(foreground=VERDE if self.estado_operacao.get() == "Em operação" else TEXTO)
             for i, (sensor, video, reconhecimento, pessoas) in marcadores.items():
                 conectado, nomes, presenca = self.estados.get(i, (False, (), None))
-                sensor.configure(bg={True: "#2b9460", False: "#bf4b4b", None: "#9daab4"}[presenca])
-                video.configure(bg="#2b9460" if conectado else "#bf4b4b" if i in self.estados else "#9daab4")
-                reconhecimento.configure(bg="#2b9460" if nomes else "#9daab4")
+                sensor.configure(bg={True: VERDE, False: VERMELHO, None: CINZA}[presenca])
+                video.configure(bg=VERDE if conectado else VERMELHO if i in self.estados else CINZA)
+                reconhecimento.configure(bg=VERDE if nomes else CINZA)
                 pessoas.configure(text=", ".join(nomes) if nomes else "—")
             self.raiz.after(250, atualizar_indicadores)
 
@@ -1528,13 +1522,13 @@ class Aplicativo:
         legenda = ttk.Frame(interacoes)
         legenda.pack(fill="x", pady=(0, 8))
         ttk.Label(legenda, text="Legenda:").pack(side="left", padx=(0, 8))
-        for cor, texto in (("#15733e", "Aguardando ou reproduzindo"), ("#000000", "Fala concluída"),
-                           ("#647380", "Cancelada ou interrompida"), ("#a12622", "Falha no áudio")):
+        for cor, texto in ((VERDE, "Aguardando ou reproduzindo"), (TEXTO, "Fala concluída"),
+                           (TEXTO_SUAVE, "Cancelada ou interrompida"), (VERMELHO, "Falha no áudio")):
             ttk.Label(legenda, text=texto, foreground=cor).pack(side="left", padx=(0, 13))
         falas = self.tabela_interacoes(interacoes)
-        for estado, cor in (("aguardando", "#15733e"), ("falando", "#15733e"),
-                            ("falada", "#000000"), ("cancelada", "#647380"), ("interrompida", "#647380"),
-                            ("falhou", "#a12622")):
+        for estado, cor in (("aguardando", VERDE), ("falando", VERDE),
+                            ("falada", TEXTO), ("cancelada", TEXTO_SUAVE), ("interrompida", TEXTO_SUAVE),
+                            ("falhou", VERMELHO)):
             falas.tag_configure(estado, foreground=cor)
         registros_exibidos = None
 
@@ -1620,7 +1614,7 @@ def janela_captura(fonte, nome):
     raiz.title(f"Capturar rosto · {nome}")
     raiz.state("zoomed")
     raiz.iconbitmap(default=str(PASTA / "porteiro.ico"))
-    raiz.configure(bg=FUNDO)
+    aplicar_tema(raiz)
     painel = ttk.Frame(raiz, padding=16)
     painel.pack(fill="both", expand=True)
     imagem = ttk.Label(painel, text="Conectando à câmera…", anchor="center")
@@ -1711,15 +1705,17 @@ def entrar(raiz):
     login = tk.Toplevel(raiz)
     login.title("Entrar no Porteiro Inteligente")
     login.resizable(False, False)
-    quadro = ttk.Frame(login, padding=25)
+    login.configure(bg=FUNDO)
+    quadro = ttk.Frame(login, padding=30)
     quadro.pack()
+    ttk.Label(quadro, text="PORTEIRO // LOGIN", style="Titulo.TLabel").pack(anchor="w", pady=(0, 16))
     ttk.Label(quadro, text="Nickname").pack(anchor="w")
     nickname = ttk.Entry(quadro)
     nickname.pack(fill="x", pady=(4, 12))
     ttk.Label(quadro, text="Senha").pack(anchor="w")
     senha = ttk.Entry(quadro, show="*")
     senha.pack(fill="x", pady=(4, 12))
-    erro = ttk.Label(quadro, foreground="#9e2626")
+    erro = ttk.Label(quadro, foreground=VERMELHO)
     erro.pack(anchor="w")
     conta = None
 
@@ -1770,6 +1766,7 @@ def main():
         janela_captura(fonte, sys.argv[3])
         return
     raiz = tk.Tk()
+    aplicar_tema(raiz)
     raiz.withdraw()
     conta = entrar(raiz)
     if conta is None:
