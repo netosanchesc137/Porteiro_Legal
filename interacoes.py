@@ -10,6 +10,22 @@ from pathlib import Path
 
 ARQUIVO = Path(__file__).with_name("modulos_interacao.json")
 MODOS = ("normal", "festa", "moradores")
+PRIORIDADE_ATENDIMENTO = 100
+PRIORIDADE_AVISO = 90
+PRIORIDADE_MODO = 10
+
+
+def perfil_em_horario(perfil, momento):
+    if not perfil:
+        return False
+    dias = perfil["dias"]
+    inicio, fim = perfil["inicio"], perfil["fim"]
+    atual, dia = momento.strftime("%H:%M"), momento.weekday()
+    if inicio == fim:
+        return dia in dias
+    if inicio < fim:
+        return dia in dias and inicio <= atual < fim
+    return (dia in dias and atual >= inicio) or ((dia - 1) % 7 in dias and atual < fim)
 
 
 def ler_modulos(modo=None):
@@ -121,6 +137,8 @@ class Interacoes:
         self.ultimas_frases = {}
         self.frases_usadas = {}
         self.fila = {}
+        self.ultimas_pessoas = {}
+        self.pessoas_usadas = {}
         self.encontros_anteriores = {}
         self.observacoes = observacoes or {}
         self.consultar_historico = consultar_historico
@@ -185,8 +203,26 @@ class Interacoes:
         if self.cancelar_fala and fala.registro is not None:
             self.cancelar_fala(fala.registro)
 
-    def emitir_se_previsto(self, ambiente, modos, presentes, agora, emitir, pode_emitir=None, agendar=None):
-        ativos = self.intervalos.keys() & self.modulos.keys() & modos
+    def escolher_pessoa(self, ambiente, modo, pessoas, preferida=None):
+        chave = (ambiente, modo)
+        usadas = self.pessoas_usadas.setdefault(chave, set())
+        diferentes = [pessoa for pessoa in pessoas if pessoa != self.ultimas_pessoas.get(ambiente)]
+        elegiveis = diferentes or pessoas
+        alternativas = [pessoa for pessoa in elegiveis if pessoa not in usadas]
+        if not alternativas:
+            usadas.clear()
+            alternativas = elegiveis
+        return preferida if preferida in alternativas else random.choice(alternativas)
+
+    def emitir_se_previsto(self, ambiente, modos, presentes, agora, emitir, pode_emitir=None, agendar=None,
+                           intervalos=None, prioridades=None):
+        intervalos = self.intervalos if intervalos is None else intervalos
+        prioridades = prioridades or {}
+        ativos = intervalos.keys() & self.modulos.keys() & modos
+        for chave in list(self.fila):
+            if chave[0] == ambiente and chave[1] not in ativos:
+                self.remover_da_fila(chave)
+        elegiveis = {}
         for modo in sorted(ativos):
             chave = (ambiente, modo)
             pessoas = sorted(nome for nome in presentes if modo in self.perfis.get(nome, ()))
@@ -196,27 +232,31 @@ class Interacoes:
                 fala = None
             if not pessoas:
                 continue
+            elegiveis[modo] = pessoas
             if fala is None:
-                pessoa = random.choice(pessoas)
+                pessoa = self.escolher_pessoa(ambiente, modo, pessoas)
                 original = self.escolher(modo, ambiente)
                 quando = self.proxima_fala.get(chave, agora)
                 fala = FalaProgramada(quando, random.random(), pessoa, original, self.renderizar(original, pessoa))
                 if agendar is not None:
                     fala.registro = agendar(modo, fala)
                 self.fila[chave] = fala
-        prontos = [(fala.quando, fala.sorteio, modo)
+        prontos = [(-prioridades.get(modo, PRIORIDADE_MODO), fala.quando, fala.sorteio, modo)
                    for (local, modo), fala in self.fila.items()
                    if local == ambiente and modo in ativos and fala.quando <= agora]
         if prontos:
-            _, _, modo = min(prontos)
+            _, _, _, modo = min(prontos)
             chave = (ambiente, modo)
             fala = self.fila[chave]
+            fala.pessoa = self.escolher_pessoa(ambiente, modo, elegiveis[modo], fala.pessoa)
             if pode_emitir is not None and not pode_emitir(fala.pessoa):
                 return
             # Atualiza os marcadores quando chega a hora, pois o histórico pode ter mudado.
             fala.frase = self.renderizar(fala.original, fala.pessoa)
             if emitir(modo, fala):
-                self.proxima_fala[chave] = agora + self.intervalos[modo]
+                self.proxima_fala[chave] = agora + intervalos[modo]
                 self.ultimas_frases[chave] = fala.original
                 self.frases_usadas[chave].add(fala.original)
+                self.pessoas_usadas[chave].add(fala.pessoa)
+                self.ultimas_pessoas[ambiente] = fala.pessoa
                 del self.fila[chave]

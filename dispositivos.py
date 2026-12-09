@@ -103,14 +103,27 @@ def gravar_voz(microfone="", fonte_rtsp=None, segundos=4, cancelar=None):
     if fonte_rtsp:
         from imageio_ffmpeg import get_ffmpeg_exe
 
-        resultado = subprocess.run(
-            [get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-rtsp_transport", "tcp",
-             "-i", fonte_rtsp, "-t", str(segundos), "-map", "0:a:0",
-             "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"],
-            capture_output=True, check=True, timeout=segundos + 8,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        dados, taxa = resultado.stdout, 16000
+        from time import monotonic
+
+        comando = [get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-rtsp_transport", "tcp",
+                   "-i", fonte_rtsp, "-t", str(segundos), "-map", "0:a:0",
+                   "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"]
+        with subprocess.Popen(comando, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW) as processo:
+            prazo = monotonic() + segundos + (2 if cancelar is not None else 8)
+            while True:
+                if cancelar is not None and cancelar.is_set():
+                    processo.kill()
+                    return b""
+                if monotonic() >= prazo:
+                    processo.kill()
+                    raise TimeoutError("A câmera não retornou áudio a tempo.")
+                try:
+                    dados, _ = processo.communicate(timeout=.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        taxa = 16000
     else:
         import sounddevice as sd
 

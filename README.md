@@ -8,9 +8,9 @@ No PowerShell, após instalar as dependências, execute:
 .\.venv\Scripts\pythonw.exe .\desktop.pyw
 ```
 
-A abertura exibe uma apresentação breve e passa para o Início maximizado. Selecione o **Perfil** da casa e use **Play** para ver todas as câmeras em um mosaico maximizado. Use **Stop** para encerrar a operação. Na lista da Home, o quadrado de vídeo fica verde quando há imagem e vermelho quando a câmera está em operação sem vídeo. O quadrado de reconhecimento fica verde ao reconhecer uma pessoa cadastrada. Os nomes aparecem ao lado, separados por vírgulas. Cinza indica inatividade. Alterações no perfil e nos cadastros passam a valer no próximo Play.
+A abertura exibe uma apresentação breve e passa para o Início maximizado. Use **Play** para ver todas as câmeras em um mosaico maximizado e **Stop** para encerrar a operação. Na Home, o indicador de sensor fica verde para presença, vermelho para ausência e cinza para sensor indisponível ou sem vínculo. As configurações de perfil são feitas em **Ambientes** e passam a valer no próximo Play.
 
-Em **Atividade por ambiente**, logo abaixo dos botões da Home, acompanhe as etapas da entrada e as falas em cada cômodo. Em **Histórico → Interações**, as falas programadas entram na lista assim que são agendadas. Enquanto aguardam ou estão sendo reproduzidas, aparecem em **verde**. Quando terminam de tocar com sucesso, ficam em **preto**. A tabela mostra também as falhas e os cancelamentos. Nas linhas que aguardam, **Data** e **Hora** indicam a previsão. Nas falas reproduzidas, indicam o horário em que a reprodução começou.
+Em **Atividade por ambiente**, abaixo da lista de câmeras, acompanhe as etapas da entrada e as falas em cada cômodo. Em **Histórico → Interações**, o texto fica **verde** ao aguardar ou reproduzir, **preto** após concluir a fala, **cinza** após cancelamento ou interrupção e **vermelho** em caso de falha de áudio.
 
 Para criar um atalho no Windows, use como destino os caminhos completos do `pythonw.exe` e de `desktop.pyw` e selecione `porteiro.ico` em **Alterar ícone**.
 
@@ -18,7 +18,7 @@ No mosaico, cada vídeo é exibido como uma miniatura proporcional, sem cortes. 
 
 - **Pessoas** inclui nome, apelido, relação, observações, caixas de seleção para os modos e captura facial. Selecione uma pessoa e clique em **Capturar rosto** para escolher uma câmera cadastrada ou a webcam local. Mantenha apenas um rosto no enquadramento. A janela salva 20 fotos com um intervalo de pelo menos meio segundo e fecha sozinha. Os recortes novos aparecem em **Ver fotos** junto das amostras anteriores.
 - **Câmeras** inclui vídeo, áudio e configuração ONVIF. Configure a entrada com o índice da webcam USB e selecione o microfone USB e o alto-falante do Windows. Para uma câmera Wi-Fi, informe a URL RTSP fornecida pelo equipamento. Após configurar ONVIF, use as setas ao lado da prévia para mover a câmera.
-- **Perfil** define nome, descrição e os modos disponíveis na casa. Ao marcar um modo, informe o intervalo dele em minutos, como `0,5` para 30 segundos.
+- **Perfil** define os dias, o início, o fim e os modos disponíveis. O intervalo é configurado em minutos por modo, como `0,5` para 30 segundos. Horários iguais liberam o dia inteiro. Uma faixa que passa da meia-noite usa o dia de início. Desmarque **Permitir áudio** para acompanhar a presença em silêncio.
 - **Modos e frases** reúne as falas de cada modo em uma lista. Digite uma frase por linha. Use `{nome}` ou `{historico}` para incluir o nome e a visita anterior.
 - **Histórico** registra a entrada e a saída com a câmera que confirmou o evento. Uma câmera de permanência pode confirmar a chegada se a de entrada ainda não tiver confirmado. Quando há câmera de saída configurada, a visita fica aberta até ser reconhecida nela. Sem câmera de saída, a visita termina por ausência. Excluir uma pessoa remove suas amostras e seu perfil e preserva as linhas históricas.
 
@@ -26,11 +26,17 @@ Em **Pessoas**, use **Ver fotos** em um cadastro validado ou **Ver rostos** em u
 
 Em **Áudio → Novo dispositivo**, selecione **Microfone** ou **Alto-falante** antes de abrir a lista do Windows. Em **Câmeras → Áudio**, vincule os dispositivos diretamente à câmera ou deixe que ela use os dispositivos do seu ambiente. Use **Testar microfone** e depois **Ouvir teste** para ouvir a gravação temporária pela saída padrão do Windows.
 
-Em **Ambientes**, cadastre espaços como Entrada ou Sala e selecione suas câmeras, microfone, alto-falante e modos. Uma frase programada exige que o modo esteja marcado no perfil ativo, no ambiente e no cadastro de uma pessoa reconhecida naquele ambiente. O alto-falante do ambiente reproduz a frase. Marque **Receber avisos da entrada neste alto-falante** na Sala ou em outro cômodo interno para receber avisos da porta. Esse aviso funciona mesmo em ambientes sem câmera cadastrada.
+Em **Ambientes**, selecione o perfil, o sensor de presença, as câmeras e os dispositivos de áudio. Em **Modos e prioridades**, marque os modos e defina a prioridade de cada um. Os valores padrão são 100 para atendimento, 90 para aviso da entrada e 10 para frases dos modos. Uma prioridade maior pode interromper a reprodução. Prioridades iguais seguem a ordem de chegada à fila de áudio. Marque **Receber avisos da entrada neste alto-falante** na Sala. Um ambiente sem câmera também pode receber avisos dentro do horário do seu perfil.
 
-Na entrada, o porteiro detecta uma pessoa pelo corpo ou pelo rosto e diz “Olá, olhe para a câmera, por favor”. Com o cadastro automático habilitado, aguarda um rosto desconhecido para pedir o nome, em uma fala separada. O microfone escuta por quatro segundos para o nome e por três segundos para cada confirmação. Responda depois de ouvir “Pode responder”. Quando ouve “sim”, registra o nome e agradece. Quando ouve “não”, pede o nome novamente. Se a confirmação ficar inconclusiva, repete uma vez a pergunta sobre o mesmo nome antes de pedir outro. Depois de três tentativas de colher o nome sem confirmação, atribui um nome provisório, como **Não identificado 1**.
+Na entrada, o atendimento começa quando o sensor indica presença e a câmera confirma visualmente uma pessoa. O porteiro pede que ela olhe para a câmera até três vezes. Se o rosto for reconhecido durante o atendimento, a conversa em curso é interrompida e o porteiro agradece usando o nome cadastrado.
 
-Depois da resposta na porta, o aplicativo repete **três vezes** o aviso nos alto-falantes dos ambientes que recebem avisos e nas câmeras de permanência ainda sem ambiente. Saídas iguais recebem um único conjunto de três avisos. O aviso cita o nome quando a pessoa é reconhecida ou confirma o nome durante o cadastro. Se as tentativas terminarem sem confirmação, o aviso informa que há uma pessoa aguardando. A Home mostra a etapa da conversa e problemas de áudio. Quando o microfone falha, o diálogo é interrompido e as fotos ficam disponíveis para revisão com o nome em branco.
+Para um rosto desconhecido, diga o nome após o bipe ou toque no campo de nome no Android durante o pedido. Por padrão, há 12 segundos de espera inicial, 45 segundos a partir do toque para enviar e 10 segundos para confirmar. Diga **sim** ou **não**, ou toque no botão correspondente. Se disser não, o porteiro volta a pedir o nome. Há até três tentativas por etapa. O administrador pode editar frases e tempos em **Atendimento na entrada**. Use **Stop** e **Play** para aplicar.
+
+Com **Permitir cadastro automático** habilitado, são coletadas até 20 fotos distintas. Mantenha o rosto visível até o fim para completar a captura. Se o rosto sair da imagem antes disso, o registro fica com as amostras válidas obtidas. O cadastro fica pendente de revisão com o nome confirmado ou **Não identificado N**. Sem um nome confirmado, o aviso aos moradores é genérico.
+
+O atendimento mantém sua prioridade por mais três segundos após o desfecho com nome. Uma nova chamada da mesma câmera só pode começar três minutos depois do encerramento. Para o aviso interno, marque **Receber avisos da entrada neste alto-falante** no ambiente de destino e confira se o perfil permite áudio naquele horário.
+
+Depois da resposta na porta, o aplicativo repete **três vezes** o aviso nos alto-falantes dos ambientes com avisos habilitados e dentro do horário do perfil. Saídas iguais recebem um único conjunto de três avisos. O aviso cita o nome quando a pessoa é reconhecida ou confirma o nome durante o cadastro. Se as tentativas terminarem sem confirmação, o aviso informa que há uma pessoa aguardando.
 
 Enquanto vê um único rosto desconhecido, o sistema recolhe até 20 imagens para revisão. O áudio é transcrito em memória e descartado. Se o rosto for reconhecido durante a coleta, o sistema cancela a pendência e segue com a recepção da pessoa cadastrada. As demais amostras ficam em **Pessoas → Cadastro pendente**, onde é possível corrigir o nome e validar ou excluir o cadastro.
 
@@ -39,6 +45,57 @@ Para transcrever o nome em outra instalação, extraia o modelo em português pa
 O microfone de rede precisa de um fluxo de áudio no RTSP. As dependências incluem o FFmpeg usado para extrair esse áudio. O campo de alto-falante interno reserva essa saída e desativa o envio ao Windows para aquela câmera. O envio de fala diretamente à Sonoff, a abertura de fechadura e a identificação por voz ainda ficam pendentes. A prévia e o controle PTZ precisam de teste no equipamento e firmware instalados. [Recursos ONVIF e RTSP da Sonoff](https://sonoff.tech/blogs/news/how-to-add-security-camera-to-home-assistant)
 
 Protótipo local para Windows. Exibe o vídeo da webcam, desenha um retângulo verde ao redor de cada rosto frontal detectado e permite cadastrar e reconhecer pessoas pelo rosto.
+
+## Sensibilidade e sensores de presença
+
+Em **Câmeras → Vídeo**, escolha a sensibilidade. Vincule um sensor a cada ambiente com câmeras. As câmeras exibem vídeo quando o sensor está desligado, indisponível ou sem vínculo, e a detecção para atendimento e interação espera uma leitura positiva. Câmeras de saída continuam verificando rostos para encerrar visitas.
+
+Se a câmera Wi-Fi aparecer no eWeLink e ficar sem vídeo no Porteiro, use **Câmeras → Vídeo → Testar vídeo** para ver o diagnóstico. Confira se **ONVIF/RTSP** está habilitado no eWeLink e se a câmera e o PC estão na mesma rede local. A prévia informa quando a porta RTSP está inacessível ou quando ela responde, mas o vídeo não abre. [Configuração da Sonoff CAM-PT2](https://sonoff.tech/en-br/blogs/news/how-to-integrate-sonoff-cam-pt2-into-scrypted)
+
+### Sensor Zigbee Tuya via TinyTuya
+
+O Porteiro se conecta ao hub pela rede local. O identificador Zigbee `node_id` liga cada sensor ao hub. A conta Tuya IoT serve para obter a chave local e o `node_id` pelo assistente do TinyTuya. A leitura durante a operação é feita pelo hub, sem consultas à nuvem. O funcionamento depende do firmware e do suporte do gateway ao protocolo local. [Exemplo oficial do TinyTuya](https://github.com/jasonacox/tinytuya/blob/master/examples/zigbee_gateway.py)
+
+1. Vincule a conta do Smart Life ao projeto Tuya IoT. Na pasta do Porteiro, rode o assistente abaixo. Use o **Access ID**, o **Access Secret**, a região exibida no projeto Tuya e o **Device ID do hub**. O assistente cria `devices.json`, que deve conter a chave do hub e o `node_id` do sensor.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv\Scripts\python.exe -m tinytuya wizard
+   ```
+
+2. Configure o hub em `.tuya-presenca.json` uma vez. O app usa os metadados do assistente quando disponíveis. Se precisar informar IP e versão manualmente, use os dados do hub mostrados pelo TinyTuya. O IP pertence ao **hub**, não ao sensor.
+
+   ```json
+   {
+     "hub": {
+       "device_id": "DEVICE_ID_DO_HUB",
+       "ip": "",
+       "versao": null
+     },
+     "sensores": {}
+   }
+   ```
+
+3. Entre como **admin** e abra **Sensores**. Selecione o dispositivo Zigbee, dê um nome a ele e confira o DP e os valores sugeridos pelo app. Clique em **Salvar sensor**. Para sensores com um mapeamento diferente, preencha o DP e os valores conforme o modelo.
+4. Clique em **Testar sensor salvo** com o ambiente ocupado e vazio. Confirme que o estado muda entre **Presença detectada** e **Sem presença detectada**.
+5. Abra **Ambientes**, escolha o sensor pelo nome no campo **Sensor de presença**, salve o ambiente e use **Stop** e **Play** para aplicar a configuração.
+
+O Porteiro usa apenas o DP de presença para acionar as rotinas. O app deixa de liberar o ambiente se o sensor parar de fornecer um estado válido. Mantenha os arquivos do assistente e das chaves na pasta local ignorada pelo Git. [Assistente e compatibilidade do TinyTuya](https://github.com/jasonacox/tinytuya#setup-wizard---getting-local-keys)
+
+### Sensor via Home Assistant
+
+Para usar um radar Tuya que já esteja no Smart Life, adicione a integração Tuya ao Home Assistant e confirme que o radar expõe uma entidade de presença `binary_sensor.*` cujo estado alterna entre `on` e `off`. A integração depende dos dados que o seu modelo expõe ao Home Assistant. A leitura de luminosidade não participa do acionamento. [Integração Tuya](https://www.home-assistant.io/integrations/tuya)
+
+Crie `.home-assistant.json` na pasta do projeto, usando a URL do seu Home Assistant e um token de longa duração:
+
+```json
+{
+  "url": "http://homeassistant.local:8123",
+  "token": "COLOQUE_SEU_TOKEN_AQUI"
+}
+```
+
+O arquivo de credenciais é ignorado pelo Git. Depois, abra **Ambientes**, informe a entidade de presença e clique em **Testar sensor**. Vincule a câmera Porteiro ao ambiente **Entrada** e, se quiser, configure o sensor da **Sala** em outro ambiente. Use **Stop** e **Play** para aplicar os vínculos. Com sensor configurado, a entrada exige presença no sensor e confirmação visual para iniciar o atendimento. As falas da sala exigem presença no sensor e uma pessoa reconhecida. Sensor desligado ou indisponível bloqueia novas ações nesse ambiente. [API do Home Assistant](https://developers.home-assistant.io/docs/api/rest/)
 
 ## Instalar no PowerShell
 
@@ -138,8 +195,8 @@ Em **Modos e frases**, escreva uma frase por linha. Por exemplo, `Olá, {Nome}! 
 
 1. Em **Perfil**, selecione **Festa**, marque `brincadeira_homens` e coloque **30** no campo ao lado. Você pode dar intervalos diferentes aos outros modos.
 2. Em **Ambientes**, marque o mesmo modo na **Sala**, com a câmera e o alto-falante vinculados. Em **Pessoas**, atribua o modo a quem pode ouvir essas brincadeiras.
-3. Selecione **Festa** na Home e inicie com **Play**. A primeira fala pode entrar na fila assim que uma pessoa elegível é reconhecida. As seguintes respeitam o intervalo de cada modo por ambiente. O sistema considera a pessoa presente por 60 minutos desde o último reconhecimento, até reconhecê-la em outro ambiente ou na câmera de saída.
-4. Para **Culto**, crie um perfil com os modos de saudação desejados e intervalos maiores. Use **Stop** e **Play** ao trocar de perfil.
+3. Em **Ambientes → Sala**, selecione **Festa** como perfil do ambiente. Na Home, use **Play**. A primeira fala pode entrar na fila assim que uma pessoa elegível é reconhecida. A fila alterna entre as pessoas elegíveis. O sistema considera a pessoa presente por 60 minutos desde o último reconhecimento, até reconhecê-la em outro ambiente ou na câmera de saída.
+4. Para **Culto**, crie um perfil com os modos de saudação desejados e intervalos maiores. Aplique-o ao ambiente desejado e use **Stop** e **Play**.
 
 O aplicativo sorteia uma frase por modo e ordena a fila pelo horário previsto. Ele usa as alternativas disponíveis antes de repetir uma frase. Ao reconhecer a pessoa na saída, remove as falas pendentes para ela. O atendimento na porta e os avisos aos moradores continuam independentes desse agendamento.
 
@@ -166,3 +223,26 @@ O comando funciona com a câmera fechada e mostra os encontros mais recentes pri
 7. **Limpeza.** O bloco `finally` executa ao sair do `try`, inclusive quando ocorre um erro. `release()` libera a câmera e `destroyAllWindows()` fecha as janelas do OpenCV.
 
 [Tutorial de detecção do OpenCV](https://docs.opencv.org/3.4.20/db/d28/tutorial_cascade_classifier.html)
+
+
+## Painel touch no Android
+
+1. Conecte o celular e o PC à mesma rede local. No PowerShell, execute `ipconfig` e anote o **Endereço IPv4 do PC** no adaptador conectado a essa rede.
+2. Abra o aplicativo e entre como **admin**. No primeiro acesso, o aplicativo pede que você crie a senha.
+3. Abra **Telas Android**, selecione a câmera do tipo **Entrada**, preencha o IPv4 e escolha **Ativar painel**. Copie o link completo, incluindo o trecho depois de `#`.
+4. Em **Início**, pressione **Play**. Se já estiver em operação, use **Stop**, espere o status **Parado** e use **Play** de novo.
+5. Abra o link completo no Chrome do Android. A imagem aparece quando o sensor da entrada detecta presença e continua por 10 segundos depois de perder a detecção. Com o celular na vertical, a prévia amplia o centro da imagem. Digite um nome e toque em **Enviar**, depois teste **Sim** e **Não**. Para testar o nome digitado, use um rosto que ainda não esteja cadastrado.
+
+O painel usa o navegador e a câmera, o microfone e o alto-falante configurados no PC. O link funciona apenas enquanto a operação estiver rodando. Se o Chrome não abrir a página, confirme o IPv4 do PC e verifique se o Firewall do Windows permite a conexão privada na porta TCP 8765. Use este protótipo HTTP em uma rede local de confiança, pois o tráfego entre celular e PC não é criptografado. Mantenha o link em privado e deixe a porta sem redirecionamento no roteador.
+
+## Permissões no aplicativo
+
+Entre com **nickname e senha**. As contas anteriores mantêm o nickname `admin` ou `usuario` e a senha existente. Pela tela **Administrador**, um administrador pode criar e excluir contas com qualquer um dos dois tipos. Mantenha pelo menos uma conta de administrador.
+
+O usuário comum pode usar **Play** e **Stop**, consultar o **Histórico**, configurar dias, horário e modos de perfis existentes e escolher o perfil e o recebimento de avisos dos ambientes. Somente administradores podem gerenciar cadastros e excluir registros do histórico. A caixa de seleção de cadastros pendentes volta ao número 1 quando a fila fica vazia.
+
+As senhas são armazenadas em SQLite com sal e hash scrypt. Para proteger o banco e a configuração contra acesso direto aos arquivos, use as permissões de pasta do Windows.
+
+## Ambientes Saída e Salão de Festas
+
+Em **Câmeras**, cadastre a câmera da **Saída** com função **Saída** e a câmera do **Salão de Festas** com função **Permanência**. Depois crie cada ambiente, selecione o perfil, vincule sua câmera e informe e teste seu sensor. Para receber avisos da porta no salão, selecione o alto-falante do ambiente e marque a opção de receber avisos. Depois de conferir os novos vínculos e mover qualquer câmera ou alto-falante que ainda precise da **Sala**, exclua a **Sala** pela tela **Ambientes**. Reinicie a operação para aplicar os vínculos.

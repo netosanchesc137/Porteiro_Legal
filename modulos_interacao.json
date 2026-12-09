@@ -2,12 +2,13 @@
   "intervalo_segundos": 60,
   "modulos": {
     "saudacoes": {
-      "modos": [
-        "normal"
-      ],
       "frases": [
         "Boas-vindas, {nome}!",
-        "Que bom ver você, {nome}!"
+        "Que bom ver você, {nome}!",
+        "Olá {nome}!"
+      ],
+      "modos": [
+        "normal"
       ]
     },
     "historico": {
@@ -111,6 +112,15 @@
         "Espero que esteja curtindo a festa, {nome}!",
         "Valeu por vir à festa, {nome}! Até a próxima!",
         "Obrigado por animar a festa, {nome}! Boa volta!"
+      ]
+    },
+    "Saudações festa": {
+      "frases": [
+        "Seja bem vindo {nome}, a festa esta animada!",
+        "Olá {nome}, vamos aproveita nossa festa.",
+        "Agora a festa ficará melhor, {nome} chegou!",
+        "Olá {nome}, espero que tenha trazido dois milhões de dolares para me dar de presente, risos.",
+        "Parem tudo, {nome} chegou!"
       ]
     }
   }

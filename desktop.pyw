@@ -1,10 +1,12 @@
 import ctypes
 import io
+import ipaddress
 import json
 import math
 import os
 import queue
 import sqlite3
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -16,19 +18,26 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 import cv2
 from PIL import Image, ImageTk
 
+from atendimento_entrada import FRASES_ENTRADA, TEMPOS_ENTRADA, validar_configuracao
+
 from desktop_dados import (banco_desktop, excluir_ambiente, excluir_fotos_pessoa, excluir_momento,
                            excluir_pendente, excluir_pessoa, existe_tabela, fotos_pessoa,
-                           listar_ambientes, momento_atual, preparar_banco, salvar_ambiente,
+                           listar_ambientes, preparar_banco, salvar_ambiente,
                            validar_pendente)
 from dispositivos import gravar_voz, microfones_windows, mover_onvif, saidas_windows
-from interacoes import ARQUIVO, atribuir_modulos, ler_modulos, ler_perfis
-from operacao_cameras import Captura, fonte_camera, miniatura, operar
+from interacoes import (ARQUIVO, PRIORIDADE_ATENDIMENTO, PRIORIDADE_AVISO, PRIORIDADE_MODO,
+                        atribuir_modulos, ler_modulos, ler_perfis)
+from operacao_cameras import SENSIBILIDADES, Captura, fonte_camera, miniatura, operar
+from painel_local import CONFIGURACAO, ler_painel
+from usuarios_locais import autenticar, criar_conta, excluir_conta, listar_contas, preparar_usuarios
 from porteiro import falar, salvar_amostra
+from sensores import consultar_sensor, entidade_valida
+from tuya_presenca import ler_configuracao, salvar_sensor, sugestao_sensor
 
 
 PASTA = Path(__file__).resolve().parent
@@ -51,8 +60,10 @@ def salvar_catalogo(dados):
 
 
 class Aplicativo:
-    def __init__(self, raiz):
+    def __init__(self, raiz, administrador, nickname):
         self.raiz = raiz
+        self.administrador = administrador
+        self.nickname = nickname
         self.previa = None
         self.processo = None
         self.servico = None
@@ -78,14 +89,20 @@ class Aplicativo:
         estilo.configure("Treeview", rowheight=28)
 
         self.menu = tk.Menu(raiz)
-        self.menu.add_command(label="Início", command=self.home)
-        self.menu.add_command(label="Pessoas", command=self.pessoas)
-        self.menu.add_command(label="Câmeras", command=self.cameras)
-        self.menu.add_command(label="Áudio", command=self.audio)
-        self.menu.add_command(label="Ambientes", command=self.ambientes)
-        self.menu.add_command(label="Perfil", command=self.perfis)
-        self.menu.add_command(label="Modos e Frases", command=self.modulos)
-        self.menu.add_command(label="Histórico", command=self.historico)
+        self.atalhos = [("Início", self.home)]
+        if administrador:
+            self.atalhos.extend((("Pessoas", self.pessoas), ("Câmeras", self.cameras),
+                                 ("Áudio", self.audio), ("Sensores", self.sensores)))
+        self.atalhos.extend((("Ambientes", self.ambientes), ("Perfil", self.perfis)))
+        if administrador:
+            self.atalhos.append(("Modos e Frases", self.modulos))
+        self.atalhos.append(("Histórico", self.historico))
+        if administrador:
+            self.atalhos.extend((("Telas Android", self.painel_android),
+                                 ("Atendimento na entrada", self.configurar_atendimento),
+                                 ("Administrador", self.contas)))
+        for texto, abrir in self.atalhos:
+            self.menu.add_command(label=texto, command=abrir)
         self.corpo = ttk.Frame(raiz, padding=26)
         self.corpo.pack(fill="both", expand=True)
         ttk.Label(self.corpo, text="Porteiro Inteligente", style="Titulo.TLabel").place(
@@ -99,6 +116,161 @@ class Aplicativo:
         for filho in self.corpo.winfo_children():
             filho.destroy()
         ttk.Label(self.corpo, text=titulo, style="Titulo.TLabel").pack(anchor="w", pady=(0, 18))
+        atalhos = ttk.Frame(self.corpo)
+        atalhos.pack(side="bottom", anchor="w", pady=(10, 0))
+        for texto, abrir in self.atalhos:
+            ttk.Button(atalhos, text=texto, command=abrir).pack(side="left", padx=(0, 5))
+
+    def contas(self):
+        if not self.administrador:
+            return
+        self.tela("Administrador")
+        lateral, form = self.colunas()
+        tabela = ttk.Treeview(lateral, columns=("nickname", "tipo"), show="headings", height=12)
+        tabela.heading("nickname", text="Nickname")
+        tabela.heading("tipo", text="Tipo")
+        for conta in listar_contas():
+            papel = "Administrador" if conta["papel"] == "admin" else "Usuário comum"
+            tabela.insert("", "end", iid=conta["nickname"], values=(conta["nickname"], papel))
+        tabela.pack(fill="both", expand=True)
+        nickname = self.campo(form, "Nickname da nova conta")
+        papel = self.campo(form, "Tipo de conta", "Usuário comum", ["Usuário comum", "Administrador"])
+        senha = tk.StringVar()
+        repeticao = tk.StringVar()
+        for rotulo, valor in (("Senha", senha), ("Repita a senha", repeticao)):
+            ttk.Label(form, text=rotulo).pack(anchor="w", pady=(8, 3))
+            ttk.Entry(form, textvariable=valor, show="*").pack(fill="x")
+
+        def criar():
+            try:
+                if senha.get() != repeticao.get():
+                    raise ValueError("As senhas precisam ser iguais.")
+                criar_conta(nickname.get(), "admin" if papel.get() == "Administrador" else "usuario", senha.get())
+            except (ValueError, sqlite3.Error) as erro:
+                messagebox.showerror("Administrador", str(erro))
+                return
+            self.contas()
+
+        def excluir():
+            selecionados = tabela.selection()
+            if not selecionados:
+                return
+            escolhido = selecionados[0]
+            if messagebox.askyesno("Excluir conta", f"Excluir a conta {escolhido}?"):
+                try:
+                    excluir_conta(escolhido, self.nickname)
+                except (ValueError, sqlite3.Error) as erro:
+                    messagebox.showerror("Administrador", str(erro))
+                    return
+                self.contas()
+
+        tabela.configure(selectmode="browse")
+        ttk.Button(lateral, text="Excluir conta selecionada", command=excluir).pack(anchor="w", pady=8)
+        ttk.Button(form, text="Criar conta", command=criar).pack(anchor="w", pady=8)
+
+    def configurar_atendimento(self):
+        if not self.administrador:
+            return
+        self.tela("Atendimento na entrada")
+        with banco_desktop() as db:
+            registro = db.execute("SELECT valor FROM preferencias_desktop WHERE chave='atendimento_entrada'").fetchone()
+        config = validar_configuracao(json.loads(registro["valor"]) if registro else {})
+        abas = ttk.Notebook(self.corpo)
+        abas.pack(fill="both", expand=True)
+        frases = ttk.Frame(abas, padding=12)
+        tempos = ttk.Frame(abas, padding=12)
+        abas.add(frases, text="Frases")
+        abas.add(tempos, text="Tempos de espera")
+        campos_frases = {chave: self.campo(frases, rotulo, config["frases"][chave])
+                         for chave, (rotulo, _) in FRASES_ENTRADA.items()}
+        ttk.Label(frases, text="Use {nome} para o nome da pessoa, {meio} no pedido do nome e "
+                                "{acao} na confirmação. As opções de falar e digitar dependem do painel Android.",
+                  wraplength=720).pack(anchor="w", pady=8)
+        campos_tempos = {chave: self.campo(tempos, f"{rotulo} (segundos)", config["tempos"][chave])
+                         for chave, (rotulo, _) in TEMPOS_ENTRADA.items()}
+
+        def salvar():
+            try:
+                dados = validar_configuracao({
+                    "frases": {chave: campo.get() for chave, campo in campos_frases.items()},
+                    "tempos": {chave: campo.get() for chave, campo in campos_tempos.items()},
+                })
+                with banco_desktop() as db:
+                    db.execute("INSERT OR REPLACE INTO preferencias_desktop VALUES ('atendimento_entrada', ?)",
+                               (json.dumps(dados, ensure_ascii=False),))
+            except (ValueError, sqlite3.Error) as erro:
+                messagebox.showerror("Atendimento na entrada", str(erro))
+                return
+            aviso.set("Configuração salva. Use Stop e Play se o atendimento estiver em operação.")
+
+        acoes = ttk.Frame(self.corpo)
+        acoes.pack(anchor="w", pady=8)
+        ttk.Button(acoes, text="Salvar", command=salvar).pack(side="left")
+        aviso = tk.StringVar()
+        ttk.Label(acoes, textvariable=aviso).pack(side="left", padx=8)
+
+    def painel_android(self):
+        if not self.administrador:
+            return
+        self.tela("Telas Android")
+        with banco_desktop() as db:
+            cameras = db.execute("SELECT id, nome FROM cameras WHERE funcao = 'Entrada' ORDER BY nome").fetchall()
+        quadro = ttk.Frame(self.corpo, padding=20)
+        quadro.pack(fill="both", expand=True)
+        ttk.Label(quadro, text="Conecte o Android à mesma rede do PC. Use o IPv4 do PC mostrado por ipconfig.").pack(anchor="w")
+        try:
+            atual = ler_painel() or {}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            atual = {}
+        opcoes = {f'{c["nome"]} · {c["id"]}': c["id"] for c in cameras}
+        selecionada = next((k for k, v in opcoes.items() if v == atual.get("camera")), next(iter(opcoes), ""))
+        camera = self.campo(quadro, "Câmera da entrada", selecionada, list(opcoes), somente_leitura=True)
+        ip = self.campo(quadro, "IPv4 do PC na rede local", atual.get("ip", ""))
+        link = tk.StringVar()
+        ttk.Entry(quadro, textvariable=link, state="readonly").pack(fill="x", pady=10)
+        aviso = tk.StringVar()
+        ttk.Label(quadro, textvariable=aviso).pack(anchor="w")
+
+        def mostrar(dados):
+            link.set(f'http://{dados["ip"]}:{dados["porta"]}/#{dados["token"]}' if dados else "")
+
+        def ativar():
+            try:
+                endereco = ipaddress.IPv4Address(ip.get().strip())
+                if not endereco.is_private or endereco.is_unspecified or endereco.is_loopback or endereco.is_link_local:
+                    raise ValueError
+                dados = dict(ip=str(endereco), porta=8765, camera=opcoes[camera.get()],
+                             token=atual.get("token") or secrets.token_urlsafe(32))
+                CONFIGURACAO.write_text(json.dumps(dados), encoding="utf-8")
+            except (OSError, ValueError, KeyError):
+                messagebox.showerror("Telas Android", "Confira o IPv4 local e selecione uma câmera de entrada.",
+                                     parent=self.raiz)
+                return
+            atual.update(dados)
+            mostrar(dados)
+            aviso.set("Copie o link completo. Use Stop e Play para aplicar a configuração.")
+
+        def desativar():
+            try:
+                CONFIGURACAO.unlink(missing_ok=True)
+            except OSError:
+                messagebox.showerror("Telas Android", "Não foi possível desativar a configuração.", parent=self.raiz)
+                return
+            atual.clear()
+            mostrar(None)
+            aviso.set("Painel desativado. Use Stop e Play para fechar o acesso.")
+
+        def copiar():
+            if link.get():
+                self.raiz.clipboard_clear()
+                self.raiz.clipboard_append(link.get())
+
+        botoes = ttk.Frame(quadro)
+        botoes.pack(anchor="w", pady=10)
+        ttk.Button(botoes, text="Ativar painel", command=ativar).pack(side="left")
+        ttk.Button(botoes, text="Copiar link", command=copiar).pack(side="left", padx=8)
+        ttk.Button(botoes, text="Desativar painel", command=desativar).pack(side="left")
+        mostrar(atual)
 
     def parar_previa(self):
         if self.previa:
@@ -277,30 +449,16 @@ class Aplicativo:
     def home(self):
         self.tela("Início")
         with banco_desktop() as db:
-            perfis = [linha[0] for linha in db.execute("SELECT nome FROM momentos ORDER BY nome")]
             cameras = [(r["id"], r["nome"]) for r in db.execute("SELECT id, nome FROM cameras ORDER BY nome")]
             ambientes = [r[0] for r in db.execute("SELECT nome FROM ambientes ORDER BY nome")]
-            atual = momento_atual(db)
-        bloco = ttk.LabelFrame(self.corpo, text="Perfil atual da casa", padding=16)
+        bloco = ttk.Frame(self.corpo)
         bloco.pack(fill="x")
-        perfil = self.campo(bloco, "Perfil", atual, perfis)
-        ttk.Label(bloco, textvariable=self.estado_operacao).pack(anchor="w", pady=(8, 0))
-
-        def salvar():
-            if not perfil.get():
-                messagebox.showerror("Perfil", "Cadastre e selecione um perfil.")
-                return False
-            with banco_desktop() as db:
-                db.execute("INSERT OR REPLACE INTO preferencias_desktop VALUES ('momento', ?)", (perfil.get(),))
-            return True
 
         def reconhecer():
             if self.servico_ativo():
                 return
             if self.processo and self.processo.poll() is None:
                 messagebox.showinfo("Câmera em uso", "Feche a captura facial com Q.")
-                return
-            if not salvar():
                 return
             self.parar_previa()
             python = Path(sys.executable).with_name("python.exe")
@@ -345,13 +503,17 @@ class Aplicativo:
             acompanhar()
 
         acoes = ttk.Frame(bloco)
-        acoes.pack(anchor="w", pady=(12, 0))
-        ttk.Button(acoes, text="Salvar perfil", command=salvar).pack(side="left", padx=(0, 8))
+        acoes.pack(anchor="w")
         ttk.Button(acoes, text="Play", command=reconhecer).pack(side="left", padx=(0, 8))
         ttk.Button(acoes, text="Stop", command=self.parar_operacao).pack(side="left")
-        quadro_atividade = ttk.LabelFrame(bloco, text="Atividade por ambiente", padding=8)
-        quadro_atividade.pack(fill="x", pady=(12, 0))
+        faixa_status = ttk.Frame(bloco)
+        faixa_status.pack(anchor="w", pady=(8, 0))
+        ttk.Label(faixa_status, text="Status do Sistema: ", font=("Segoe UI", 10, "bold")).pack(side="left")
+        rotulo_status = ttk.Label(faixa_status, textvariable=self.estado_operacao)
+        rotulo_status.pack(side="left")
+        quadro_atividade = ttk.LabelFrame(self.corpo, text="Atividade por ambiente", padding=8)
         atividade = self.tabela_interacoes(quadro_atividade, ao_vivo=True)
+        atividade.configure(height=8)
         versao_exibida = -1
 
         def atualizar_atividades():
@@ -369,44 +531,51 @@ class Aplicativo:
 
         monitor = ttk.LabelFrame(self.corpo, text="Câmeras", padding=12)
         monitor.pack(fill="x", pady=(15, 0))
+        quadro_atividade.pack(fill="both", expand=True, pady=(12, 0))
         ttk.Label(monitor, text="Câmera").grid(row=0, column=0, sticky="w")
-        ttk.Label(monitor, text="Vídeo").grid(row=0, column=1, padx=16)
-        ttk.Label(monitor, text="Reconhecimento").grid(row=0, column=2, padx=16)
-        ttk.Label(monitor, text="Pessoas reconhecidas").grid(row=0, column=3, sticky="w", padx=(8, 0))
-        monitor.columnconfigure(3, weight=1)
+        ttk.Label(monitor, text="Sensor").grid(row=0, column=1, padx=16)
+        ttk.Label(monitor, text="Vídeo").grid(row=0, column=2, padx=16)
+        ttk.Label(monitor, text="Reconhecimento").grid(row=0, column=3, padx=16)
+        ttk.Label(monitor, text="Pessoas reconhecidas").grid(row=0, column=4, sticky="w", padx=(8, 0))
+        monitor.columnconfigure(4, weight=1)
         marcadores = {}
         for linha, (i, nome) in enumerate(cameras or [(0, "Webcam local")], 1):
             ttk.Label(monitor, text=nome).grid(row=linha, column=0, sticky="w", pady=4)
             quadrados = []
-            for coluna in (1, 2):
+            for coluna in (1, 2, 3):
                 marcador = tk.Frame(monitor, width=15, height=15, bg="#9daab4")
                 marcador.grid(row=linha, column=coluna)
                 quadrados.append(marcador)
             pessoas = ttk.Label(monitor, text="—")
-            pessoas.grid(row=linha, column=3, sticky="w", padx=(8, 0))
+            pessoas.grid(row=linha, column=4, sticky="w", padx=(8, 0))
             marcadores[i] = (*quadrados, pessoas)
+
+        legenda = ttk.Frame(monitor)
+        legenda.grid(row=len(marcadores) + 1, column=0, columnspan=5, sticky="w", pady=(9, 0))
+        for cor, texto in (("#2b9460", "Presença, vídeo ativo ou reconhecimento"),
+                           ("#bf4b4b", "Sem presença ou sem vídeo"),
+                           ("#9daab4", "Sensor indisponível, câmera parada ou sem reconhecimento")):
+            tk.Frame(legenda, width=13, height=13, bg=cor).pack(side="left")
+            ttk.Label(legenda, text=texto).pack(side="left", padx=(5, 14))
 
         def atualizar_indicadores():
             if not monitor.winfo_exists():
                 return
             atualizar_atividades()
-            for i, (video, reconhecimento, pessoas) in marcadores.items():
-                conectado, nomes = self.estados.get(i, (False, ()))
+            rotulo_status.configure(foreground="#15733e" if self.estado_operacao.get() == "Em operação" else "#223441")
+            for i, (sensor, video, reconhecimento, pessoas) in marcadores.items():
+                conectado, nomes, presenca = self.estados.get(i, (False, (), None))
+                sensor.configure(bg={True: "#2b9460", False: "#bf4b4b", None: "#9daab4"}[presenca])
                 video.configure(bg="#2b9460" if conectado else "#bf4b4b" if i in self.estados else "#9daab4")
                 reconhecimento.configure(bg="#2b9460" if nomes else "#9daab4")
                 pessoas.configure(text=", ".join(nomes) if nomes else "—")
             self.raiz.after(250, atualizar_indicadores)
 
         atualizar_indicadores()
-        atalhos = ttk.Frame(self.corpo)
-        atalhos.pack(side="bottom", anchor="w", pady=(22, 0))
-        for texto, abrir in (("Pessoas", self.pessoas), ("Câmeras", self.cameras),
-                             ("Áudio", self.audio), ("Ambientes", self.ambientes),
-                             ("Perfil", self.perfis), ("Modos e Frases", self.modulos),
-                             ("Histórico", self.historico)):
-            ttk.Button(atalhos, text=texto, command=abrir).pack(side="left", padx=(0, 7))
 
     def pessoas(self, selecionada="", pendente=None):
+        if not self.administrador:
+            return
         self.tela("Cadastro de pessoas")
         lateral, form = self.colunas()
         with banco_desktop() as db:
@@ -416,7 +585,8 @@ class Aplicativo:
             pessoa = db.execute("SELECT * FROM detalhes_pessoa WHERE nome = ?", (selecionada,)).fetchone()
             perfil = ler_perfis(db).get(selecionada, [])
             total = db.execute("SELECT COUNT(*) FROM amostras WHERE nome = ?", (selecionada,)).fetchone()[0] if existe_tabela(db, "amostras") else 0
-            pendencias = db.execute("SELECT id FROM cadastros_pendentes ORDER BY id").fetchall()
+            pendencias = {str(r["numero"]): r["id"] for r in db.execute(
+                "SELECT id, numero FROM cadastros_pendentes ORDER BY id")}
             registro = db.execute("SELECT nome_informado FROM cadastros_pendentes WHERE id = ?", (pendente,)).fetchone()
             if registro:
                 total = db.execute("SELECT COUNT(*) FROM rostos_pendentes WHERE cadastro = ?", (pendente,)).fetchone()[0]
@@ -427,10 +597,10 @@ class Aplicativo:
             pessoas.insert("end", item)
         pessoas.bind("<<ListboxSelect>>", lambda _: self.pessoas(pessoas.get(pessoas.curselection()[0])) if pessoas.curselection() else None)
         if pendencias:
-            pendente_escolhido = self.campo(lateral, "Cadastro pendente", str(pendente or ""),
-                                          [str(r[0]) for r in pendencias])
+            numero = next((n for n, i in pendencias.items() if i == pendente), "")
+            pendente_escolhido = self.campo(lateral, "Cadastro pendente", numero, list(pendencias))
             ttk.Button(lateral, text="Revisar", command=lambda: self.pessoas(
-                pendente=int(pendente_escolhido.get())) if pendente_escolhido.get() else None).pack(fill="x", pady=6)
+                pendente=pendencias[pendente_escolhido.get()]) if pendente_escolhido.get() else None).pack(fill="x", pady=6)
         nome = self.campo(form, "Nome", registro["nome_informado"] if registro else selecionada,
                           somente_leitura=bool(selecionada))
         apelido = self.campo(form, "Apelido", pessoa["apelido"] if pessoa else "")
@@ -549,6 +719,8 @@ class Aplicativo:
             ttk.Button(botoes, text="Excluir", command=excluir).pack(side="left", padx=6)
 
     def audio(self, dispositivo_id=None):
+        if not self.administrador:
+            return
         self.tela("Cadastro de áudio")
         lateral, form = self.colunas()
         with banco_desktop() as db:
@@ -627,6 +799,77 @@ class Aplicativo:
         ttk.Button(botoes, text="Excluir", command=excluir,
                    state="normal" if atual else "disabled").pack(side="left")
 
+    def testar_presenca(self, entidade):
+        if not entidade_valida(entidade):
+            messagebox.showerror("Sensor de presença", "Escolha um sensor ou informe binary_sensor.nome ou tuya.DEVICE_ID.")
+            return
+        textos = {True: "Presença detectada.", False: "Sem presença detectada.", None: "Sensor indisponível."}
+        self.tarefa(lambda: consultar_sensor(entidade),
+                    lambda estado: messagebox.showinfo("Sensor de presença", textos[estado]))
+
+    def sensores(self, selecionado=""):
+        if not self.administrador:
+            return
+        self.tela("Cadastro de sensores")
+        try:
+            _, cadastrados, dispositivos = ler_configuracao()
+        except ValueError as erro:
+            ttk.Label(self.corpo, text=str(erro), wraplength=700).pack(anchor="w")
+            ttk.Button(self.corpo, text="Atualizar", command=self.sensores).pack(anchor="w", pady=8)
+            return
+        lateral, form = self.colunas()
+        ttk.Button(lateral, text="Atualizar lista", command=self.sensores).pack(fill="x")
+        for identificador, config in cadastrados.items():
+            rotulo = config.get("nome") or dispositivos.get(identificador, {}).get("name") or identificador
+            ttk.Button(lateral, text=rotulo, command=lambda i=identificador: self.sensores(i)).pack(fill="x", pady=(5, 0))
+        ttk.Label(form, text="Pareie o sensor no Smart Life com o hub usado pelo Porteiro. Depois atualize o snapshot "
+                            "com o assistente TinyTuya e clique em Atualizar lista.",
+                  wraplength=680).pack(anchor="w")
+        ttk.Label(form, text=r".\.venv\Scripts\python.exe -m tinytuya wizard").pack(anchor="w", pady=(4, 8))
+        candidatos = {i: d for i, d in dispositivos.items() if d.get("node_id")}
+        rotulos = {f'{candidatos.get(i, {}).get("name") or "Sensor Tuya"} · {i}': i
+                   for i in dict.fromkeys([*cadastrados, *candidatos])}
+        atual = next((rotulo for rotulo, i in rotulos.items() if i == selecionado), "")
+        escolha = self.campo(form, "Dispositivo Zigbee", atual, ["", *rotulos])
+        nome = self.campo(form, "Nome para exibir nos ambientes")
+        dp = self.campo(form, "DP de presença")
+        positivos = self.campo(form, "Valores de presença, separados por vírgula")
+        negativos = self.campo(form, "Valores de ausência, separados por vírgula")
+        acoes = ttk.Frame(form)
+        acoes.pack(anchor="w", pady=10)
+
+        def carregar(*_):
+            identificador = rotulos.get(escolha.get(), "")
+            dispositivo = candidatos.get(identificador, {})
+            config = cadastrados.get(identificador, {})
+            dp_sugerido, positivo, negativo = sugestao_sensor(dispositivo)
+            nome.set(config.get("nome", dispositivo.get("name", "")))
+            dp.set(config.get("dp_presenca", dp_sugerido))
+            positivos.set(", ".join(map(str, config.get("valores_presenca", [positivo]))))
+            negativos.set(", ".join(map(str, config.get("valores_ausencia", [negativo]))))
+            salvar_botao.configure(state="normal" if identificador else "disabled")
+            testar_botao.configure(state="normal" if identificador in cadastrados else "disabled")
+
+        def salvar():
+            identificador = rotulos[escolha.get()]
+            presenca = [valor.strip() for valor in positivos.get().split(",") if valor.strip()]
+            ausencia = [valor.strip() for valor in negativos.get().split(",") if valor.strip()]
+            try:
+                salvar_sensor(identificador, nome.get().strip(), dp.get().strip(), presenca, ausencia)
+            except (OSError, ValueError) as erro:
+                messagebox.showerror("Sensores", str(erro))
+                return
+            self.sensores(identificador)
+            messagebox.showinfo("Sensores", "Sensor salvo. Teste a leitura e selecione o sensor em Ambientes.")
+
+        salvar_botao = ttk.Button(acoes, text="Salvar sensor", command=salvar)
+        salvar_botao.pack(side="left")
+        testar_botao = ttk.Button(acoes, text="Testar sensor salvo",
+                                  command=lambda: self.testar_presenca(f"tuya.{rotulos[escolha.get()]}"))
+        testar_botao.pack(side="left", padx=8)
+        escolha.trace_add("write", carregar)
+        carregar()
+
     def ambientes(self, ambiente_id=None):
         self.tela("Cadastro de ambientes")
         lateral, form = self.colunas()
@@ -634,35 +877,109 @@ class Aplicativo:
             ambientes = listar_ambientes(db)
             cameras = db.execute("SELECT id, nome, ambiente_id FROM cameras ORDER BY nome").fetchall()
             dispositivos = db.execute("SELECT id, nome, tipo FROM dispositivos_audio ORDER BY nome").fetchall()
+            perfis = [r[0] for r in db.execute("SELECT nome FROM momentos ORDER BY nome")]
         atual = next((a for a in ambientes if a["id"] == ambiente_id), None)
-        ttk.Button(lateral, text="Novo ambiente", command=self.ambientes).pack(fill="x")
+        if self.administrador:
+            ttk.Button(lateral, text="Novo ambiente", command=self.ambientes).pack(fill="x")
         for ambiente in ambientes:
             ttk.Button(lateral, text=ambiente["nome"], command=lambda i=ambiente["id"]: self.ambientes(i)).pack(
                 fill="x", pady=(5, 0)
             )
-        nome = self.campo(form, "Nome do ambiente", atual["nome"] if atual else "")
+        if not self.administrador:
+            if not atual:
+                ttk.Label(form, text="Selecione um ambiente.").pack(anchor="w")
+                return
+            perfil = self.campo(form, "Perfil do ambiente", atual["perfil"], ["", *perfis])
+            recebe = tk.BooleanVar(value=bool(atual["recebe_avisos"]))
+            ttk.Checkbutton(form, text="Receber avisos da entrada neste alto-falante", variable=recebe).pack(
+                anchor="w", pady=8)
+
+            def salvar_preferencias():
+                with banco_desktop() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    ambiente = db.execute("SELECT alto_falante_id FROM ambientes WHERE id=?", (ambiente_id,)).fetchone()
+                    if not ambiente:
+                        return
+                    if recebe.get() and ambiente["alto_falante_id"] is None:
+                        messagebox.showerror("Ambientes", "Peça ao administrador para vincular um alto-falante.")
+                        return
+                    db.execute("UPDATE ambientes SET perfil=?, recebe_avisos=? WHERE id=?",
+                               (perfil.get(), int(recebe.get()), ambiente_id))
+                self.ambientes(ambiente_id)
+
+            ttk.Button(form, text="Salvar", command=salvar_preferencias).pack(anchor="w")
+            return
+        abas = ttk.Notebook(form)
+        abas.pack(fill="both", expand=True)
+        configuracao = ttk.Frame(abas, padding=12)
+        modos_painel = ttk.Frame(abas, padding=12)
+        abas.add(configuracao, text="Configuração")
+        abas.add(modos_painel, text="Modos e prioridades")
+        nome = self.campo(configuracao, "Nome do ambiente", atual["nome"] if atual else "")
+        perfil = self.campo(configuracao, "Perfil do ambiente", atual["perfil"] if atual else "",
+                           ["", *perfis])
+        ttk.Label(configuracao, text="O perfil define quais modos podem falar, seus intervalos e os horários de áudio.",
+                  wraplength=650).pack(anchor="w", pady=(4, 0))
 
         def dispositivo(rotulo, tipo):
             opcoes = {"Sem vínculo": None}
             opcoes.update({f'{r["nome"]} · {r["id"]}': r["id"] for r in dispositivos if r["tipo"] == tipo})
             atual_id = atual[f"{tipo}_id"] if atual else None
             selecionado = next((nome for nome, i in opcoes.items() if i == atual_id), "Sem vínculo")
-            escolha = self.campo(form, rotulo, selecionado, list(opcoes))
+            escolha = self.campo(configuracao, rotulo, selecionado, list(opcoes))
             return lambda: opcoes[escolha.get()]
 
         microfone = dispositivo("Microfone do ambiente", "microfone")
         alto = dispositivo("Alto-falante do ambiente", "alto_falante")
+        try:
+            _, sensores_tuya, _ = ler_configuracao()
+        except ValueError:
+            sensores_tuya = {}
+        opcoes_sensores = {f'{c.get("nome") or "Sensor Tuya"} · {i}': f"tuya.{i}" for i, c in sensores_tuya.items()}
+        anterior = atual["sensor_entidade"] if atual else ""
+        rotulo = next((r for r, entidade in opcoes_sensores.items() if entidade == anterior), anterior)
+        ttk.Label(configuracao, text="Sensor de presença").pack(anchor="w", pady=(8, 3))
+        sensor = tk.StringVar(value=rotulo)
+        ttk.Combobox(configuracao, textvariable=sensor, values=["", *opcoes_sensores]).pack(fill="x")
+        ttk.Label(configuracao, text="Selecione um sensor cadastrado em Sensores ou informe binary_sensor.nome "
+                  "para Home Assistant. Teste com o ambiente ocupado e vazio.",
+                  wraplength=650).pack(anchor="w", pady=(4, 0))
+
+        def entidade_sensor():
+            valor = sensor.get().strip()
+            return opcoes_sensores.get(valor, valor)
+
+        ttk.Button(configuracao, text="Testar sensor",
+                   command=lambda: self.testar_presenca(entidade_sensor())).pack(anchor="w", pady=(4, 0))
         recebe = tk.BooleanVar(value=not atual or bool(atual["recebe_avisos"]))
-        ttk.Checkbutton(form, text="Receber avisos da entrada neste alto-falante", variable=recebe).pack(
+        ttk.Checkbutton(configuracao, text="Receber avisos da entrada neste alto-falante", variable=recebe).pack(
             anchor="w", pady=8
         )
-        ttk.Label(form, text="Câmeras do ambiente").pack(anchor="w")
+        ttk.Label(configuracao, text="Câmeras do ambiente").pack(anchor="w")
         rotulos_camera = {f'{c["nome"]} · {c["id"]}': c for c in cameras}
         vinculadas = [rotulo for rotulo, c in rotulos_camera.items() if atual and c["ambiente_id"] == ambiente_id]
-        escolhidas = self.lista(form, list(rotulos_camera), vinculadas)
+        escolhidas = self.lista(configuracao, list(rotulos_camera), vinculadas)
         _, catalogo = ler_modulos()
-        ttk.Label(form, text="Modos que podem falar neste ambiente").pack(anchor="w")
-        modos = self.lista(form, list(catalogo), json.loads(atual["modulos_json"]) if atual else [])
+        marcados = set(json.loads(atual["modulos_json"])) if atual else set()
+        prioridades = json.loads(atual["prioridades_json"]) if atual else {}
+        ttk.Label(modos_painel, text="Maior número fala primeiro. Prioridades iguais seguem a ordem da fila.").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        campos_prioridade = {}
+        for linha, (chave, texto, padrao) in enumerate((
+            ("atendimento", "Atendimento na entrada", PRIORIDADE_ATENDIMENTO),
+            ("aviso", "Aviso de visitante na porta", PRIORIDADE_AVISO),
+        ), 1):
+            ttk.Label(modos_painel, text=texto).grid(row=linha, column=0, sticky="w")
+            var = tk.StringVar(value=str(prioridades.get(chave, padrao)))
+            ttk.Spinbox(modos_painel, from_=0, to=100, width=8, textvariable=var).grid(row=linha, column=1, padx=10)
+            campos_prioridade[chave] = var
+        modos = {}
+        for linha, modo in enumerate(catalogo, 3):
+            marcado = tk.BooleanVar(value=modo in marcados)
+            valor = tk.StringVar(value=str(prioridades.get("modos", {}).get(modo, PRIORIDADE_MODO)))
+            ttk.Checkbutton(modos_painel, text=modo, variable=marcado).grid(row=linha, column=0, sticky="w", pady=2)
+            ttk.Spinbox(modos_painel, from_=0, to=100, width=8, textvariable=valor).grid(row=linha, column=1, padx=10)
+            modos[modo] = (marcado, valor)
 
         def salvar():
             if not nome.get().strip():
@@ -671,14 +988,29 @@ class Aplicativo:
             if recebe.get() and alto() is None:
                 messagebox.showerror("Ambientes", "Vincule um alto-falante ou desmarque Receber avisos.")
                 return
+            entidade = entidade_sensor()
+            if entidade and not entidade_valida(entidade):
+                messagebox.showerror("Ambientes", "Informe binary_sensor.nome ou tuya.DEVICE_ID.")
+                return
             selecionadas = [rotulos_camera[r] for r in escolhidas()]
+            modos_ativos = [modo for modo, (marcado, _) in modos.items() if marcado.get()]
+            try:
+                valores = {chave: int(var.get()) for chave, var in campos_prioridade.items()}
+                valores_modos = {modo: int(modos[modo][1].get()) for modo in modos_ativos}
+                if any(not 0 <= valor <= 100 for valor in (*valores.values(), *valores_modos.values())):
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("Ambientes", "Informe prioridades inteiras de 0 a 100.")
+                return
+            valores["modos"] = valores_modos
             if any(c["ambiente_id"] not in (None, ambiente_id) for c in selecionadas):
                 if not messagebox.askyesno("Ambientes", "Mover as câmeras selecionadas dos ambientes anteriores?"):
                     return
             try:
                 with banco_desktop() as db:
                     novo = salvar_ambiente(db, ambiente_id, nome.get().strip(), microfone(), alto(),
-                                           recebe.get(), modos(), [c["id"] for c in selecionadas])
+                                           recebe.get(), modos_ativos, [c["id"] for c in selecionadas], entidade,
+                                           perfil.get(), valores)
             except sqlite3.IntegrityError:
                 messagebox.showerror("Ambientes", "Já existe um ambiente com esse nome.")
                 return
@@ -697,6 +1029,8 @@ class Aplicativo:
                    state="normal" if atual else "disabled").pack(side="left", padx=6)
 
     def cameras(self, camera_id=None):
+        if not self.administrador:
+            return
         self.tela("Cadastro de câmeras")
         lateral, form = self.colunas()
         with banco_desktop() as db:
@@ -719,6 +1053,20 @@ class Aplicativo:
         automatico = tk.BooleanVar(value=bool(atual and atual["cadastro_automatico"]))
         ttk.Checkbutton(video, text="Permitir cadastro automático na entrada",
                         variable=automatico).pack(anchor="w", pady=8)
+        nivel = atual["sensibilidade"] if atual else "Conservadora"
+        sensibilidade = tk.StringVar(value=nivel if nivel in SENSIBILIDADES else "Conservadora")
+        opcoes_sensibilidade = ttk.LabelFrame(video, text="Sensibilidade da detecção", padding=8)
+        opcoes_sensibilidade.pack(fill="x")
+        caixas_sensibilidade = {opcao: tk.BooleanVar(value=opcao == sensibilidade.get()) for opcao in SENSIBILIDADES}
+
+        def marcar_sensibilidade(opcao):
+            sensibilidade.set(opcao)
+            for outro, marcada in caixas_sensibilidade.items():
+                marcada.set(outro == opcao)
+
+        for opcao, marcada in caixas_sensibilidade.items():
+            ttk.Checkbutton(opcoes_sensibilidade, text=opcao, variable=marcada,
+                            command=lambda opcao=opcao: marcar_sensibilidade(opcao)).pack(side="left", padx=(0, 16))
         area_previa = ttk.Frame(video)
         area_previa.pack(fill="both", expand=True, pady=8)
         imagem = ttk.Label(area_previa, text="Prévia da câmera", anchor="center")
@@ -842,7 +1190,7 @@ class Aplicativo:
             if self.previa is not previa:
                 return
             if previa.erro:
-                imagem.configure(text="Não foi possível obter vídeo dessa câmera.", image="")
+                imagem.configure(text=previa.erro, image="")
                 return
             quadro = previa.quadro
             if quadro is not None:
@@ -870,7 +1218,7 @@ class Aplicativo:
                 return
             dados = (nome.get().strip(), fonte.get().strip(), funcao.get(), int(automatico.get()),
                      microfone(), alto(), int(mic_interno.get()), int(alto_interno.get()),
-                     int(ptz.get()), host.get().strip(), int(porta.get()), usuario.get(), senha.get())
+                     int(ptz.get()), host.get().strip(), int(porta.get()), usuario.get(), senha.get(), sensibilidade.get())
             if not all(dados[:3]):
                 messagebox.showerror("Câmera", "Preencha nome, fonte e função.")
                 return
@@ -886,14 +1234,14 @@ class Aplicativo:
                 if atual:
                     db.execute("UPDATE cameras SET nome=?, fonte=?, funcao=?, cadastro_automatico=?, "
                                "microfone=?, alto_falante=?, microfone_interno=?, alto_falante_interno=?, "
-                               "ptz=?, onvif_host=?, onvif_porta=?, onvif_usuario=?, onvif_senha=? WHERE id=?",
+                               "ptz=?, onvif_host=?, onvif_porta=?, onvif_usuario=?, onvif_senha=?, sensibilidade=? WHERE id=?",
                                (*dados, camera_id))
                     novo_id = camera_id
                 else:
                     novo_id = db.execute("INSERT INTO cameras (nome, fonte, funcao, cadastro_automatico, "
                                          "microfone, alto_falante, microfone_interno, alto_falante_interno, "
-                                         "ptz, onvif_host, onvif_porta, onvif_usuario, onvif_senha) "
-                                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", dados).lastrowid
+                                         "ptz, onvif_host, onvif_porta, onvif_usuario, onvif_senha, sensibilidade) "
+                                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", dados).lastrowid
             self.cameras(novo_id)
 
         def excluir():
@@ -915,12 +1263,35 @@ class Aplicativo:
         with banco_desktop() as db:
             momentos = db.execute("SELECT * FROM momentos ORDER BY nome").fetchall()
         atual = next((r for r in momentos if r["nome"] == selecionado), None)
-        ttk.Button(lateral, text="Novo perfil", command=self.perfis).pack(fill="x")
+        if self.administrador:
+            ttk.Button(lateral, text="Novo perfil", command=self.perfis).pack(fill="x")
         for registro in momentos:
             ttk.Button(lateral, text=registro["nome"],
                        command=lambda r=registro: self.perfis(r["nome"])).pack(fill="x", pady=(5, 0))
+        if not self.administrador and not atual:
+            ttk.Label(form, text="Selecione um perfil.").pack(anchor="w")
+            return
         nome = self.campo(form, "Nome do perfil", selecionado, somente_leitura=bool(selecionado))
-        descricao = self.campo(form, "Descrição", atual["descricao"] if atual else "")
+        descricao = self.campo(form, "Descrição", atual["descricao"] if atual else "",
+                               somente_leitura=not self.administrador)
+        horario = ttk.LabelFrame(form, text="Horário de funcionamento", padding=8)
+        horario.pack(fill="x", pady=(8, 0))
+        inicio = tk.StringVar(value=atual["hora_inicio"] if atual else "00:00")
+        fim = tk.StringVar(value=atual["hora_fim"] if atual else "00:00")
+        for coluna, (rotulo, campo) in enumerate((("Início", inicio), ("Fim", fim))):
+            ttk.Label(horario, text=rotulo).grid(row=0, column=coluna * 2, sticky="w")
+            ttk.Entry(horario, textvariable=campo, width=7).grid(row=0, column=coluna * 2 + 1, padx=(4, 12))
+        ttk.Label(horario, text="HH:MM · horários iguais: dia inteiro").grid(row=0, column=4, columnspan=3, sticky="w")
+        dias_salvos = set(json.loads(atual["dias_json"])) if atual else set(range(7))
+        audivel = tk.BooleanVar(value=not atual or bool(atual["audivel"]))
+        dias = []
+        for dia, rotulo in enumerate(("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")):
+            marcado = tk.BooleanVar(value=dia in dias_salvos)
+            ttk.Checkbutton(horario, text=rotulo, variable=marcado).grid(row=1, column=dia, sticky="w", padx=3)
+            dias.append(marcado)
+        ttk.Checkbutton(horario, text="Permitir áudio", variable=audivel,
+                        state="normal" if self.administrador else "disabled").grid(
+            row=2, column=0, columnspan=7, sticky="w", pady=(4, 0))
         intervalo_padrao, catalogo = ler_modulos()
         segundos_atuais = atual["intervalo_segundos"] if atual and atual["intervalo_segundos"] is not None else intervalo_padrao
         ativos = set(json.loads(atual["modulos_json"])) if atual else set()
@@ -947,15 +1318,30 @@ class Aplicativo:
             ttk.Checkbutton(grade, text=modo, variable=marcado).grid(row=linha, column=0, sticky="w", pady=3)
             entrada = ttk.Entry(grade, textvariable=minutos, width=14)
             entrada.grid(row=linha, column=1, sticky="w", padx=8, pady=3)
-            entrada.configure(state="normal" if marcado.get() else "disabled")
-            marcado.trace_add("write", lambda *_, e=entrada, var=marcado:
-                             e.configure(state="normal" if var.get() else "disabled"))
+            entrada.configure(state="normal" if self.administrador and marcado.get() else "disabled")
+            if self.administrador:
+                marcado.trace_add("write", lambda *_, e=entrada, var=marcado:
+                                 e.configure(state="normal" if var.get() else "disabled"))
             campos[modo] = (marcado, minutos)
 
         def salvar():
             chave = nome.get().strip()
             if not chave:
                 messagebox.showerror("Perfil", "Informe o nome do perfil.")
+                return
+            try:
+                horas = [datetime.strptime(var.get().strip(), "%H:%M").strftime("%H:%M") for var in (inicio, fim)]
+            except ValueError:
+                messagebox.showerror("Perfil", "Digite os horários no formato HH:MM.")
+                return
+            dias_json = json.dumps([i for i, var in enumerate(dias) if var.get()])
+            if not self.administrador:
+                modos_json = json.dumps([modo for modo, (marcado, _) in campos.items() if marcado.get()],
+                                        ensure_ascii=False)
+                with banco_desktop() as db:
+                    db.execute("UPDATE momentos SET modulos_json=?, dias_json=?, hora_inicio=?, hora_fim=? WHERE nome=?",
+                               (modos_json, dias_json, *horas, selecionado))
+                self.perfis(selecionado)
                 return
             intervalos = {}
             for modo, (marcado, minutos) in campos.items():
@@ -969,11 +1355,15 @@ class Aplicativo:
                         return
                     intervalos[modo] = segundos
             with banco_desktop() as db:
-                db.execute("""INSERT INTO momentos (nome, descricao, modulos_json, intervalos_json)
-                           VALUES (?, ?, ?, ?) ON CONFLICT(nome) DO UPDATE SET descricao=excluded.descricao,
-                           modulos_json=excluded.modulos_json, intervalos_json=excluded.intervalos_json""",
+                db.execute("""INSERT INTO momentos (nome, descricao, modulos_json, intervalos_json,
+                           dias_json, hora_inicio, hora_fim, audivel) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                           ON CONFLICT(nome) DO UPDATE SET descricao=excluded.descricao,
+                           modulos_json=excluded.modulos_json, intervalos_json=excluded.intervalos_json,
+                           dias_json=excluded.dias_json, hora_inicio=excluded.hora_inicio,
+                           hora_fim=excluded.hora_fim, audivel=excluded.audivel""",
                            (chave, descricao.get().strip(), json.dumps(list(intervalos), ensure_ascii=False),
-                            json.dumps(intervalos, ensure_ascii=False)))
+                            json.dumps(intervalos, ensure_ascii=False),
+                            dias_json, *horas, int(audivel.get())))
             self.perfis(chave)
 
         def excluir():
@@ -984,10 +1374,12 @@ class Aplicativo:
         acoes = ttk.Frame(form)
         acoes.pack(anchor="w", pady=10)
         ttk.Button(acoes, text="Salvar", command=salvar).pack(side="left")
-        if atual:
+        if atual and self.administrador:
             ttk.Button(acoes, text="Excluir", command=excluir).pack(side="left", padx=8)
 
     def modulos(self, selecionado=""):
+        if not self.administrador:
+            return
         self.tela("Modos e frases")
         lateral, form = self.colunas()
         dados = json.loads(ARQUIVO.read_text(encoding="utf-8-sig"))
@@ -1062,7 +1454,8 @@ class Aplicativo:
         else:
             inicio = (momento.strftime("%d/%m/%Y"), momento.strftime("%H:%M:%S"), evento["ambiente"])
         estado = () if ao_vivo else ({"aguardando": "Aguardando", "falando": "Falando", "falada": "Falada",
-                                     "falhou": "Falha no áudio", "cancelada": "Cancelada"}.get(evento["estado"], ""),)
+                                     "falhou": "Falha no áudio", "cancelada": "Cancelada",
+                                     "interrompida": "Interrompida"}.get(evento["estado"], ""),)
         return (*inicio, evento.get("camera", ""), evento.get("modo", ""), evento.get("pessoa", ""), *estado,
                 evento.get("frase", ""))
 
@@ -1107,6 +1500,8 @@ class Aplicativo:
         interacoes = ttk.Frame(abas, padding=8)
         abas.add(visitas, text="Visitas")
         abas.add(interacoes, text="Interações")
+        acoes_visitas = ttk.Frame(visitas)
+        acoes_visitas.pack(side="bottom", anchor="w", pady=6)
         tabela = ttk.Treeview(visitas, columns=("hora", "pessoa", "evento", "camera"), show="headings")
         tabela.heading("hora", text="Data e hora")
         tabela.heading("pessoa", text="Pessoa")
@@ -1117,19 +1512,29 @@ class Aplicativo:
         tabela.configure(yscrollcommand=barra.set)
         barra.pack(side="right", fill="y")
         tabela.pack(fill="both", expand=True)
-        with banco_desktop() as db:
-            if existe_tabela(db, "encontros"):
-                colunas = {r["name"] for r in db.execute("PRAGMA table_info(encontros)")}
-                campos = "evento, camera" if {"evento", "camera"} <= colunas else "'entrada', ''"
-                for nome, quando, evento, camera in db.execute(
-                    f"SELECT nome, momento_utc, {campos} FROM encontros ORDER BY momento_utc DESC, id DESC"
-                ):
-                    local = datetime.fromisoformat(quando).astimezone()
-                    tabela.insert("", "end", values=(local.strftime("%d/%m/%Y %H:%M:%S"), nome,
-                                                     "Saída" if evento == "saida" else "Entrada", camera))
+        def atualizar_visitas():
+            tabela.delete(*tabela.get_children())
+            with banco_desktop() as db:
+                if existe_tabela(db, "encontros"):
+                    colunas = {r["name"] for r in db.execute("PRAGMA table_info(encontros)")}
+                    campos = "evento, camera" if {"evento", "camera"} <= colunas else "'entrada', ''"
+                    for identificador, nome, quando, evento, camera in db.execute(
+                        f"SELECT id, nome, momento_utc, {campos} FROM encontros ORDER BY momento_utc DESC, id DESC"
+                    ):
+                        local = datetime.fromisoformat(quando).astimezone()
+                        tabela.insert("", "end", iid=str(identificador), values=(local.strftime("%d/%m/%Y %H:%M:%S"), nome,
+                                                         "Saída" if evento == "saida" else "Entrada", camera))
+
+        legenda = ttk.Frame(interacoes)
+        legenda.pack(fill="x", pady=(0, 8))
+        ttk.Label(legenda, text="Legenda:").pack(side="left", padx=(0, 8))
+        for cor, texto in (("#15733e", "Aguardando ou reproduzindo"), ("#000000", "Fala concluída"),
+                           ("#647380", "Cancelada ou interrompida"), ("#a12622", "Falha no áudio")):
+            ttk.Label(legenda, text=texto, foreground=cor).pack(side="left", padx=(0, 13))
         falas = self.tabela_interacoes(interacoes)
         for estado, cor in (("aguardando", "#15733e"), ("falando", "#15733e"),
-                            ("falada", "#000000"), ("cancelada", "#647380"), ("falhou", "#a12622")):
+                            ("falada", "#000000"), ("cancelada", "#647380"), ("interrompida", "#647380"),
+                            ("falhou", "#a12622")):
             falas.tag_configure(estado, foreground=cor)
         registros_exibidos = None
 
@@ -1168,7 +1573,42 @@ class Aplicativo:
                 atualizar()
             self.raiz.after(1500, acompanhar_interacoes)
 
-        ttk.Button(interacoes, text="Atualizar", command=atualizar).pack(anchor="w", pady=6)
+        acoes_falas = ttk.Frame(interacoes)
+        acoes_falas.pack(anchor="w", pady=6)
+        ttk.Button(acoes_visitas, text="Atualizar", command=atualizar_visitas).pack(side="left")
+        ttk.Button(acoes_falas, text="Atualizar", command=atualizar).pack(side="left")
+
+        def apagar(tabela_db=None, arvore=None):
+            if not self.administrador:
+                return
+            linhas = arvore.selection() if arvore is not None else ()
+            if arvore is not None and not linhas:
+                messagebox.showinfo("Histórico", "Selecione uma ou mais linhas.")
+                return
+            descricao = f"{len(linhas)} linha(s) selecionada(s)" if linhas else "todo o histórico de visitas e interações"
+            if not messagebox.askyesno("Apagar histórico", f"Apagar {descricao}? Esta ação é permanente."):
+                return
+            try:
+                with banco_desktop() as db:
+                    if tabela_db is None:
+                        for tabela_alvo in ("encontros", "historico_interacoes"):
+                            if existe_tabela(db, tabela_alvo):
+                                db.execute(f"DELETE FROM {tabela_alvo}")
+                    else:
+                        db.executemany(f"DELETE FROM {tabela_db} WHERE id=?", [(int(i),) for i in linhas])
+            except sqlite3.Error as erro:
+                messagebox.showerror("Histórico", str(erro))
+                return
+            atualizar_visitas()
+            atualizar()
+
+        if self.administrador:
+            for acoes, tabela_db, arvore in ((acoes_visitas, "encontros", tabela),
+                                             (acoes_falas, "historico_interacoes", falas)):
+                ttk.Button(acoes, text="Apagar selecionadas",
+                           command=lambda db=tabela_db, t=arvore: apagar(db, t)).pack(side="left", padx=6)
+                ttk.Button(acoes, text="Apagar todo o histórico", command=apagar).pack(side="left")
+        atualizar_visitas()
         atualizar()
         acompanhar_interacoes()
 
@@ -1204,7 +1644,7 @@ def janela_captura(fonte, nome):
         nonlocal ultimo_quadro, salvas, proxima_foto
         quadro = captura.quadro
         if quadro is None and captura.erro:
-            imagem.configure(image="", text="Não foi possível obter vídeo da câmera escolhida.")
+            imagem.configure(image="", text=captura.erro)
             imagem.foto = None
             status.set(f"Sem vídeo. Fotos salvas: {salvas}/{total}.")
             return
@@ -1246,6 +1686,62 @@ def janela_captura(fonte, nome):
         captura.thread.join(timeout=4.5)
 
 
+def cadastrar_senha(raiz, nickname):
+    senha = simpledialog.askstring("Configurar senha", f"Nova senha para {nickname} (8 a 128 caracteres)",
+                                   show="*", parent=raiz)
+    if senha is None:
+        return False
+    if senha != simpledialog.askstring("Configurar senha", "Repita a senha", show="*", parent=raiz):
+        messagebox.showerror("Configurar senha", "As senhas precisam ser iguais.", parent=raiz)
+        return False
+    try:
+        criar_conta(nickname, "admin", senha)
+    except (ValueError, sqlite3.Error) as erro:
+        messagebox.showerror("Configurar senha", str(erro), parent=raiz)
+        return False
+    return True
+
+
+def entrar(raiz):
+    if not preparar_usuarios():
+        nickname = simpledialog.askstring("Primeiro acesso", "Nickname do administrador", initialvalue="admin", parent=raiz)
+        if nickname is None or not cadastrar_senha(raiz, nickname):
+            return None
+        return nickname.strip().casefold(), "admin"
+    login = tk.Toplevel(raiz)
+    login.title("Entrar no Porteiro Inteligente")
+    login.resizable(False, False)
+    quadro = ttk.Frame(login, padding=25)
+    quadro.pack()
+    ttk.Label(quadro, text="Nickname").pack(anchor="w")
+    nickname = ttk.Entry(quadro)
+    nickname.pack(fill="x", pady=(4, 12))
+    ttk.Label(quadro, text="Senha").pack(anchor="w")
+    senha = ttk.Entry(quadro, show="*")
+    senha.pack(fill="x", pady=(4, 12))
+    erro = ttk.Label(quadro, foreground="#9e2626")
+    erro.pack(anchor="w")
+    conta = None
+
+    def confirmar():
+        nonlocal conta
+        conta = autenticar(nickname.get(), senha.get())
+        if conta:
+            login.destroy()
+        else:
+            erro.configure(text="Conta ou senha inválida.")
+            senha.delete(0, "end")
+            senha.focus_set()
+
+    ttk.Button(quadro, text="Entrar", command=confirmar).pack(fill="x", pady=(8, 0))
+    login.bind("<Return>", lambda _: confirmar())
+    login.wait_visibility()
+    login.grab_set()
+    nickname.focus_set()
+    raiz.wait_window(login)
+    return conta
+
+
 def main():
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PorteiroLegal.Desktop")
     preparar_banco()
@@ -1256,7 +1752,11 @@ def main():
             os.read(sys.stdin.fileno(), 1)
             parar.set()
         threading.Thread(target=aguardar_stop, daemon=True).start()
-        operar(parar)
+        try:
+            config = ler_painel()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            config = None
+        operar(parar, config)
         return
     if len(sys.argv) == 4 and sys.argv[1] == "--capturar-rosto":
         camera_id = int(sys.argv[2])
@@ -1270,7 +1770,14 @@ def main():
         janela_captura(fonte, sys.argv[3])
         return
     raiz = tk.Tk()
-    Aplicativo(raiz)
+    raiz.withdraw()
+    conta = entrar(raiz)
+    if conta is None:
+        raiz.destroy()
+        return
+    Aplicativo(raiz, administrador=conta[1] == "admin", nickname=conta[0])
+    raiz.deiconify()
+    raiz.state("zoomed")
     raiz.mainloop()
 
 

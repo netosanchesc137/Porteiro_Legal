@@ -4,3 +4,4 @@ sounddevice>=0.5,<1
 onvif-zeep>=0.2.12,<1
 imageio-ffmpeg>=0.6,<1
 vosk>=0.3.45,<1
+tinytuya>=1.21,<2

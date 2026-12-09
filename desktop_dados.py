@@ -63,6 +63,10 @@ def preparar_banco():
         db.execute("CREATE INDEX IF NOT EXISTS interacoes_pessoa_data "
                    "ON historico_interacoes (pessoa, momento_utc DESC, id DESC)")
         colunas = {linha["name"] for linha in db.execute("PRAGMA table_info(cameras)")}
+        if "sensibilidade" not in colunas:
+            db.execute("ALTER TABLE cameras ADD COLUMN sensibilidade TEXT NOT NULL DEFAULT 'Conservadora'")
+        if "sensor_entidade" not in {r["name"] for r in db.execute("PRAGMA table_info(ambientes)")}:
+            db.execute("ALTER TABLE ambientes ADD COLUMN sensor_entidade TEXT NOT NULL DEFAULT ''")
         for coluna in ("microfone", "alto_falante", "onvif_host", "onvif_usuario", "onvif_senha"):
             if coluna not in colunas:
                 db.execute(f"ALTER TABLE cameras ADD COLUMN {coluna} TEXT NOT NULL DEFAULT ''")
@@ -78,10 +82,25 @@ def preparar_banco():
                        f"SELECT DISTINCT {tipo}, ?, {tipo} FROM cameras WHERE {tipo} <> ''", (tipo,))
         if "nome_informado" not in {r["name"] for r in db.execute("PRAGMA table_info(cadastros_pendentes)")}:
             db.execute("ALTER TABLE cadastros_pendentes ADD COLUMN nome_informado TEXT NOT NULL DEFAULT ''")
+        if "numero" not in {r["name"] for r in db.execute("PRAGMA table_info(cadastros_pendentes)")}:
+            db.execute("ALTER TABLE cadastros_pendentes ADD COLUMN numero INTEGER NOT NULL DEFAULT 0")
+            db.execute("UPDATE cadastros_pendentes SET numero=id")
         if "intervalo_segundos" not in {r["name"] for r in db.execute("PRAGMA table_info(momentos)")}:
             db.execute("ALTER TABLE momentos ADD COLUMN intervalo_segundos REAL")
         if "intervalos_json" not in {r["name"] for r in db.execute("PRAGMA table_info(momentos)")}:
             db.execute("ALTER TABLE momentos ADD COLUMN intervalos_json TEXT NOT NULL DEFAULT '{}'")
+        colunas_perfil = {r["name"] for r in db.execute("PRAGMA table_info(momentos)")}
+        for campo, padrao in (("dias_json", "[0,1,2,3,4,5,6]"), ("hora_inicio", "00:00"), ("hora_fim", "00:00")):
+            if campo not in colunas_perfil:
+                db.execute(f"ALTER TABLE momentos ADD COLUMN {campo} TEXT NOT NULL DEFAULT '{padrao}'")
+        if "audivel" not in colunas_perfil:
+            db.execute("ALTER TABLE momentos ADD COLUMN audivel INTEGER NOT NULL DEFAULT 1")
+        colunas_ambiente = {r["name"] for r in db.execute("PRAGMA table_info(ambientes)")}
+        if "perfil" not in colunas_ambiente:
+            db.execute("ALTER TABLE ambientes ADD COLUMN perfil TEXT NOT NULL DEFAULT ''")
+            db.execute("UPDATE ambientes SET perfil = ?", (momento_atual(db),))
+        if "prioridades_json" not in colunas_ambiente:
+            db.execute("ALTER TABLE ambientes ADD COLUMN prioridades_json TEXT NOT NULL DEFAULT '{}'")
         if not db.execute("SELECT 1 FROM preferencias_desktop WHERE chave = 'momentos_iniciais'").fetchone():
             for nome in ("normal", "festa", "moradores"):
                 _, modulos = ler_modulos(nome)
@@ -104,18 +123,24 @@ def momento_atual(db):
 
 def agendar_interacao(momento_utc, ambiente, camera, modo, pessoa, frase, sessao):
     with banco_desktop() as db:
+        db.execute("BEGIN IMMEDIATE")
+        anterior = db.execute("SELECT valor FROM preferencias_desktop WHERE chave='ultima_interacao'").fetchone()
+        maior = db.execute("SELECT COALESCE(MAX(id), 0) FROM historico_interacoes").fetchone()[0]
+        identificador = max(maior, int(anterior[0]) if anterior else 0) + 1
+        db.execute("INSERT OR REPLACE INTO preferencias_desktop VALUES ('ultima_interacao', ?)", (str(identificador),))
         return db.execute(
-            "INSERT INTO historico_interacoes (momento_utc, ambiente, camera, modo, pessoa, frase, estado, sessao) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'aguardando', ?)",
-            (momento_utc, ambiente, camera, modo, pessoa, frase, sessao),
+            "INSERT INTO historico_interacoes (id, momento_utc, ambiente, camera, modo, pessoa, frase, estado, sessao) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 'aguardando', ?)",
+            (identificador, momento_utc, ambiente, camera, modo, pessoa, frase, sessao),
         ).lastrowid
 
 
-def iniciar_interacao(interacao_id, momento_utc, camera, frase):
+def iniciar_interacao(interacao_id, momento_utc, camera, frase, pessoa=None):
     with banco_desktop() as db:
         return db.execute(
-            "UPDATE historico_interacoes SET estado='falando', momento_utc=?, camera=?, frase=? "
-            "WHERE id=? AND estado='aguardando'", (momento_utc, camera, frase, interacao_id),
+            "UPDATE historico_interacoes SET estado='falando', momento_utc=?, camera=?, frase=?, "
+            "pessoa=COALESCE(?, pessoa) WHERE id=? AND estado='aguardando'",
+            (momento_utc, camera, frase, pessoa, interacao_id),
         ).rowcount == 1
 
 
@@ -173,6 +198,7 @@ def excluir_fotos_pessoa(db, nome, pendente, ids):
 
 
 def excluir_momento(db, nome):
+    db.execute("UPDATE ambientes SET perfil = '' WHERE perfil = ?", (nome,))
     db.execute("DELETE FROM momentos WHERE nome = ?", (nome,))
     db.execute("DELETE FROM preferencias_desktop WHERE chave = 'momento' AND valor = ?", (nome,))
 
@@ -188,16 +214,18 @@ def listar_ambientes(db):
 
 
 def salvar_ambiente(db, ambiente_id, nome, microfone_id, alto_falante_id,
-                    recebe_avisos, modulos, cameras):
-    dados = (nome, microfone_id, alto_falante_id, int(recebe_avisos), json.dumps(modulos, ensure_ascii=False))
+                    recebe_avisos, modulos, cameras, sensor_entidade="", perfil="", prioridades=None):
+    dados = (nome, microfone_id, alto_falante_id, int(recebe_avisos),
+             json.dumps(modulos, ensure_ascii=False), sensor_entidade, perfil,
+             json.dumps(prioridades or {}, ensure_ascii=False))
     if ambiente_id is None:
         ambiente_id = db.execute(
-            "INSERT INTO ambientes (nome, microfone_id, alto_falante_id, recebe_avisos, modulos_json) "
-            "VALUES (?, ?, ?, ?, ?)", dados,
+            "INSERT INTO ambientes (nome, microfone_id, alto_falante_id, recebe_avisos, modulos_json, sensor_entidade, perfil, prioridades_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", dados,
         ).lastrowid
     else:
         db.execute("UPDATE ambientes SET nome=?, microfone_id=?, alto_falante_id=?, recebe_avisos=?, "
-                   "modulos_json=? WHERE id=?", (*dados, ambiente_id))
+                   "modulos_json=?, sensor_entidade=?, perfil=?, prioridades_json=? WHERE id=?", (*dados, ambiente_id))
     db.execute("UPDATE cameras SET ambiente_id = NULL WHERE ambiente_id = ?", (ambiente_id,))
     db.executemany("UPDATE cameras SET ambiente_id = ? WHERE id = ?",
                    [(ambiente_id, camera_id) for camera_id in cameras])
@@ -209,7 +237,7 @@ def excluir_ambiente(db, ambiente_id):
     db.execute("DELETE FROM ambientes WHERE id = ?", (ambiente_id,))
 
 
-def registrar_pendente(imagens):
+def registrar_pendente(imagens, nome=""):
     with banco_desktop() as db:
         # O campo legado fica vazio em cadastros novos.
         db.execute("BEGIN IMMEDIATE")
@@ -217,48 +245,39 @@ def registrar_pendente(imagens):
         maior_id = db.execute("SELECT COALESCE(MAX(id), 0) FROM cadastros_pendentes").fetchone()[0]
         entrada = max(maior_id, int(anterior[0]) if anterior else 0) + 1
         db.execute("INSERT OR REPLACE INTO preferencias_desktop VALUES ('ultimo_pendente', ?)", (str(entrada),))
-        db.execute("INSERT INTO cadastros_pendentes (id, voz_wav) VALUES (?, X'')", (entrada,))
+        anterior_numero = db.execute("SELECT valor FROM preferencias_desktop WHERE chave='ultimo_numero_pendente'").fetchone()
+        maior_numero = db.execute("SELECT COALESCE(MAX(numero), 0) FROM cadastros_pendentes").fetchone()[0]
+        numero = max(maior_numero, int(anterior_numero[0]) if anterior_numero else 0) + 1
+        db.execute("INSERT OR REPLACE INTO preferencias_desktop VALUES ('ultimo_numero_pendente', ?)", (str(numero),))
+        db.execute("INSERT INTO cadastros_pendentes (id, numero, voz_wav) VALUES (?, ?, X'')", (entrada, numero))
         db.executemany("INSERT INTO rostos_pendentes VALUES (?, ?)", [(entrada, img) for img in imagens])
+        _nome_pendente(db, entrada, nome)
     return entrada
 
 
-def atualizar_pendente(entrada, imagem):
-    with banco_desktop() as db:
-        if not db.execute("SELECT 1 FROM cadastros_pendentes WHERE id = ?", (entrada,)).fetchone():
-            return False
-        db.execute("INSERT INTO rostos_pendentes SELECT ?, ? WHERE "
-                   "EXISTS (SELECT 1 FROM cadastros_pendentes WHERE id = ?) "
-                   "AND (SELECT COUNT(*) FROM rostos_pendentes WHERE cadastro = ?) < 20 "
-                   "AND NOT EXISTS (SELECT 1 FROM rostos_pendentes WHERE cadastro = ? AND imagem_png = ?)",
-                   (entrada, imagem, entrada, entrada, entrada, imagem))
-    return True
-
-
-def concluir_pendente(entrada, nome):
-    with banco_desktop() as db:
-        db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM cadastros_pendentes WHERE id = ?", (entrada,)).fetchone():
-            return None
-        if not nome:
-            anterior = db.execute("SELECT valor FROM preferencias_desktop WHERE chave = 'ultimo_sem_nome'").fetchone()
-            numero = int(anterior[0]) if anterior else 0
-            while True:
-                numero += 1
-                nome = f"Não identificado {numero}"
-                tabelas = [("cadastros_pendentes", "nome_informado"), ("detalhes_pessoa", "nome")]
-                if existe_tabela(db, "amostras"):
-                    tabelas.append(("amostras", "nome"))
-                if not any(db.execute(f"SELECT 1 FROM {tabela} WHERE {campo} = ? LIMIT 1", (nome,)).fetchone()
-                           for tabela, campo in tabelas):
-                    break
-            db.execute("INSERT OR REPLACE INTO preferencias_desktop VALUES ('ultimo_sem_nome', ?)", (str(numero),))
-        db.execute("UPDATE cadastros_pendentes SET nome_informado = ? WHERE id = ?", (nome, entrada))
-        return nome
+def _nome_pendente(db, entrada, nome):
+    if not nome:
+        anterior = db.execute("SELECT valor FROM preferencias_desktop WHERE chave = 'ultimo_sem_nome'").fetchone()
+        numero = int(anterior[0]) if anterior else 0
+        while True:
+            numero += 1
+            nome = f"Não identificado {numero}"
+            tabelas = [("cadastros_pendentes", "nome_informado"), ("detalhes_pessoa", "nome")]
+            if existe_tabela(db, "amostras"):
+                tabelas.append(("amostras", "nome"))
+            if not any(db.execute(f"SELECT 1 FROM {tabela} WHERE {campo} = ? LIMIT 1", (nome,)).fetchone()
+                       for tabela, campo in tabelas):
+                break
+        db.execute("INSERT OR REPLACE INTO preferencias_desktop VALUES ('ultimo_sem_nome', ?)", (str(numero),))
+    db.execute("UPDATE cadastros_pendentes SET nome_informado = ? WHERE id = ?", (nome, entrada))
+    return nome
 
 
 def excluir_pendente(db, entrada):
     db.execute("DELETE FROM rostos_pendentes WHERE cadastro = ?", (entrada,))
     db.execute("DELETE FROM cadastros_pendentes WHERE id = ?", (entrada,))
+    db.execute("DELETE FROM preferencias_desktop WHERE chave IN ('ultimo_sem_nome', 'ultimo_numero_pendente') "
+               "AND NOT EXISTS (SELECT 1 FROM cadastros_pendentes)")
 
 
 def validar_pendente(db, entrada, nome):

@@ -1,8 +1,12 @@
 import argparse
 import base64
 import ctypes
+import math
 import sqlite3
+import struct
 import subprocess
+import tempfile
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timezone
@@ -27,6 +31,7 @@ SCRIPT_FALA = """
 $ErrorActionPreference = 'Stop'
 $texto = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
 $saida = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+$bipe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
 $voz = New-Object -ComObject SAPI.SpVoice
 if ($saida) {
     $dispositivos = $voz.GetAudioOutputs()
@@ -44,14 +49,34 @@ $portugues = $voz.GetVoices('Language=416')
 if ($portugues.Count -gt 0) {
     $voz.Voice = $portugues.Item(0)
 }
-$voz.Rate = 2
-[void]$voz.Speak($texto, 16)
+if ($bipe) {
+    $arquivo = New-Object -ComObject SAPI.SpFileStream
+    $arquivo.Open($bipe, 0, $false)
+    [void]$voz.SpeakStream($arquivo)
+    $arquivo.Close()
+} else {
+    $voz.Rate = 2
+    [void]$voz.Speak($texto, 16)
+}
 """
 
 
 def falar(texto, saida="", cancelar=None):
+    # Uma frase vazia representa o sinal sonoro na mesma saída do atendimento.
+    if not texto:
+        with tempfile.TemporaryDirectory() as pasta:
+            bipe = Path(pasta) / "bipe.wav"
+            with wave.open(str(bipe), "wb") as arquivo:
+                arquivo.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                arquivo.writeframes(b"".join(struct.pack("<h", round(6500 * math.sin(i * math.tau * 880 / 16000)))
+                                             for i in range(2400)))
+            return _reproduzir(texto, saida, cancelar, str(bipe))
+    return _reproduzir(texto, saida, cancelar)
+
+
+def _reproduzir(texto, saida, cancelar, bipe=""):
     # A frase segue pela entrada padrão como dados, preservando acentos e aspas.
-    frase = b"\n".join(base64.b64encode(valor.encode("utf-8")) for valor in (texto, saida)) + b"\n"
+    frase = b"\n".join(base64.b64encode(valor.encode("utf-8")) for valor in (texto, saida, bipe)) + b"\n"
     try:
         comando = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT_FALA]
         if cancelar is None:

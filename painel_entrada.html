@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Porteiro Inteligente</title>
+<style>
+  body { margin: auto; max-width: 44rem; padding: 1rem; font: 1.1rem system-ui; background: #edf2f5; color: #172c3c; }
+  h1 { font-size: 1.7rem; }
+  #video { display: grid; place-items: center; min-height: 10rem; background: #182b39; color: white; border-radius: .8rem; overflow: hidden; }
+  img { width: 100%; height: clamp(14rem, 52svh, 34rem); object-fit: contain; }
+  @media (orientation: portrait) {
+    body { padding: .65rem; }
+    h1 { margin: .25rem 0 .6rem; }
+    img { object-fit: cover; object-position: center; }
+  }
+  form, #confirmacao { margin-top: 1rem; }
+  input, button { box-sizing: border-box; font: inherit; min-height: 3.2rem; padding: .65rem; border-radius: .5rem; }
+  input { width: 100%; margin: .5rem 0; border: 1px solid #637888; }
+  button { min-width: 6rem; color: white; background: #22556a; border: 0; margin-right: .5rem; }
+  button:disabled { opacity: .55; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <h1>Porteiro Inteligente</h1>
+  <div id="video">
+    <img id="imagem" alt="Imagem ao vivo da câmera da entrada" hidden>
+    <p id="semImagem">Aguardando atendimento</p>
+  </div>
+  <p id="status" role="status">Conectando ao porteiro…</p>
+  <form id="formulario" hidden>
+    <label for="nome">Seu nome</label>
+    <input id="nome" maxlength="80" autocomplete="off" required>
+    <button type="submit">Enviar</button>
+  </form>
+  <div id="confirmacao" hidden>
+    <button id="sim" type="button">Sim</button>
+    <button id="nao" type="button">Não</button>
+  </div>
+</main>
+<script>
+  const token = location.hash.slice(1);
+  const headers = {Authorization: 'Bearer ' + token};
+  const buscar = id => document.getElementById(id);
+  const nome = buscar('nome');
+  const status = buscar('status');
+  const imagem = buscar('imagem');
+  let estado = {};
+  let digitando = false;
+  let solicitando = false;
+  let enviada = false;
+  let imagemUrl = '';
+
+  async function responder(valor) {
+    const resposta = await fetch('/responder', {
+      method: 'POST', headers: {...headers, 'Content-Type': 'application/json'},
+      body: JSON.stringify({sessao: estado.sessao, pergunta: estado.pergunta, valor})
+    });
+    return resposta.ok;
+  }
+
+  async function enviar(valor) {
+    if (enviada) return;
+    const pergunta = estado.pergunta;
+    enviada = true;
+    try {
+      if (await responder(valor)) return;
+    } catch {}
+    if (pergunta === estado.pergunta) {
+      enviada = false;
+      status.textContent = 'A resposta não foi recebida. Confira a próxima mensagem do porteiro.';
+    }
+  }
+
+  async function sinalizarDigitacao() {
+    if (estado.fase !== 'nome' || digitando || solicitando || enviada) return;
+    const pergunta = estado.pergunta;
+    solicitando = true;
+    try {
+      const aceito = await responder('digitando');
+      if (pergunta === estado.pergunta) digitando = aceito;
+    } catch {
+      // O próximo evento de digitação pode reenviar o sinal.
+    } finally {
+      if (pergunta === estado.pergunta) solicitando = false;
+    }
+  }
+  nome.addEventListener('focus', sinalizarDigitacao);
+  nome.addEventListener('input', sinalizarDigitacao);
+  buscar('formulario').addEventListener('submit', evento => {
+    evento.preventDefault();
+    if (nome.value.trim()) enviar('nome:' + nome.value.trim());
+  });
+  buscar('sim').onclick = () => enviar('sim');
+  buscar('nao').onclick = () => enviar('não');
+
+  async function atualizar() {
+    try {
+      const resposta = await fetch('/estado', {headers});
+      if (resposta.status === 401) {
+        status.textContent = 'Abra o link completo do painel, incluindo a chave.';
+        return;
+      }
+      if (!resposta.ok) throw new Error();
+      const atual = await resposta.json();
+      if (estado.pergunta !== atual.pergunta) {
+        nome.value = '';
+        digitando = solicitando = enviada = false;
+      }
+      estado = atual;
+      buscar('formulario').hidden = estado.fase !== 'nome' || enviada;
+      buscar('confirmacao').hidden = estado.fase !== 'confirmacao' || enviada;
+      status.textContent = enviada && estado.fase ? 'Resposta enviada.'
+        : estado.fase === 'nome' ? (digitando ? 'Digite seu nome e toque em Enviar.' : 'Fale ou digite seu nome.')
+        : estado.fase === 'confirmacao' ? 'Seu nome é ' + estado.nome + '?'
+        : estado.sessao ? 'Siga as instruções do porteiro.' : 'Aproxime-se da câmera da entrada.';
+    } catch {
+      status.textContent = 'Sem conexão com o porteiro. Confira se o sistema está em operação.';
+      estado.video = false;
+      buscar('formulario').hidden = buscar('confirmacao').hidden = true;
+    }
+    setTimeout(atualizar, 220);
+  }
+  async function atualizarVideo() {
+    let novaUrl = '';
+    try {
+      const resposta = estado.video && await fetch('/imagem', {headers});
+      if (resposta && resposta.status === 200 && estado.video) {
+        novaUrl = URL.createObjectURL(await resposta.blob());
+      }
+    } catch {}
+    if (novaUrl) imagem.src = novaUrl;
+    else imagem.removeAttribute('src');
+    imagem.hidden = !novaUrl;
+    buscar('semImagem').hidden = !!novaUrl;
+    if (imagemUrl) URL.revokeObjectURL(imagemUrl);
+    imagemUrl = novaUrl;
+    setTimeout(atualizarVideo, 200);
+  }
+  atualizar();
+  atualizarVideo();
+</script>
+</html>

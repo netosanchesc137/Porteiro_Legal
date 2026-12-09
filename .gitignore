@@ -3,3 +3,10 @@ __pycache__/
 cadastros.sqlite3*
 /Porteiro Inteligente.lnk
 /.modelos/
+/.home-assistant.json
+/.tuya-presenca.json
+/tinytuya.json
+/devices.json
+/tuya-raw.json
+/snapshot.json
+/.painel-android.json
