@@ -1,16 +1,6 @@
 {
   "intervalo_segundos": 60,
   "modulos": {
-    "saudacoes": {
-      "frases": [
-        "Boas-vindas, {nome}!",
-        "Que bom ver você, {nome}!",
-        "Olá {nome}!"
-      ],
-      "modos": [
-        "normal"
-      ]
-    },
     "historico": {
       "modos": [
         "normal",
@@ -19,45 +9,6 @@
       "frases": [
         "Que bom ter você por aqui, {nome}! {historico}",
         "{nome}, olhei meu registro de visitas. {historico}"
-      ]
-    },
-    "despedida": {
-      "modos": [
-        "normal"
-      ],
-      "frases": [
-        "Até logo, {nome}!",
-        "Até a próxima, {nome}!"
-      ]
-    },
-    "brincadeira": {
-      "modos": [
-        "festa"
-      ],
-      "frases": [
-        "{nome}, hoje eu quase bati meu recorde de boas-vindas!",
-        "Se eu piscar, é só a câmera ajustando o foco."
-      ]
-    },
-    "brincadeira_homens": {
-      "modos": [
-        "festa"
-      ],
-      "frases": [
-        "{nome}, cuidado com a bebida!",
-        "Lembre-se de se hidratar, {nome}!",
-        "Não exagere na bebida, {nome}!",
-        "Você está bebendo pouco, {nome}!"
-      ]
-    },
-    "brincadeira_mulheres": {
-      "modos": [
-        "festa"
-      ],
-      "frases": [
-        "{nome}, trate bem seu marido, deixe ele beber.",
-        "Tô achando que {nome} está bebendo pouco.",
-        "Cante uma música, {nome}, você é profissional!"
       ]
     },
     "minha_esposa": {
@@ -74,9 +25,6 @@
       ]
     },
     "morador_neto": {
-      "modos": [
-        "moradores"
-      ],
       "frases": [
         "Bem-vindo de volta, Neto!",
         "Oi, Neto! Que bom que chegou.",
@@ -84,43 +32,442 @@
         "Tudo em ordem por aqui, Neto!",
         "Até logo, Neto!",
         "Boa saída, Neto! Até a volta."
-      ]
-    },
-    "criancas": {
-      "modos": [
-        "festa"
       ],
-      "frases": [
-        "{nome}, quantas estrelas você consegue imaginar agora?",
-        "Lá vai um desafio, {nome}: pense no seu animal favorito!"
-      ]
-    },
-    "esposa_dos_amigos": {
       "modos": [
-        "normal"
-      ],
-      "frases": [
-        "Bem-vinda, {nome}! Fique à vontade.",
-        "Que bom receber você, {nome}!"
+        "moradores"
       ]
     },
-    "Comemoração": {
+    "Recepção educada para mulheres": {
       "frases": [
-        "A festa ganhou mais uma pessoa! Bem-vindo, {nome}!",
-        "Que bom que você chegou, {nome}!",
-        "{nome}, já encontrou a mesa dos petiscos?",
-        "Espero que esteja curtindo a festa, {nome}!",
-        "Valeu por vir à festa, {nome}! Até a próxima!",
-        "Obrigado por animar a festa, {nome}! Boa volta!"
+        "Seja muito bem-vinda, {nome}! É um prazer receber você aqui.",
+        "Olá, {nome}! Que alegria ter sua presença nesta casa.",
+        "Bem-vinda, {nome}. Sinta-se completamente em casa.",
+        "É um prazer recebê-la, {nome}. Esperamos que se sinta muito bem.",
+        "Seja bem-vinda, {nome}. Sua presença torna tudo mais especial.",
+        "Seja muito bem-vinda, {nome}! A casa fica mais alegre com a sua presença.",
+        "Que bom receber você aqui, {nome}! Sinta-se completamente à vontade.",
+        "Bem-vinda, {nome}! Esperamos que você tenha uma noite maravilhosa.",
+        "É uma alegria ter você conosco, {nome}! Aproveite cada momento.",
+        "Entre e fique à vontade, {nome}! Sua companhia é sempre muito querida.",
+        "Seja bem-vinda, {nome}! Que bom receber você na nossa casa.",
+        "Olá, {nome}! Fique à vontade. É um prazer ter você aqui.",
+        "Pode entrar, {nome}! Estamos felizes com a sua visita.",
+        "Que alegria ver você, {nome}! Sinta-se em casa.",
+        "Bem-vinda, {nome}! A casa está de portas abertas para você.",
+        "Seja muito bem-vinda, {nome}! A casa é toda sua, fique à vontade",
+        "Que alegria enorme receber você aqui hoje, {nome}",
+        "Olá, {nome}! Estávamos ansiosos pela sua chegada. Entre e aproveite",
+        "É uma honra ter a sua presença na nossa festa, {nome}",
+        "Sinta-se em casa, {nome}! Que bom que você pôde vir",
+        "teste"
       ]
     },
-    "Saudações festa": {
+    "Recepção educada para homens": {
       "frases": [
-        "Seja bem vindo {nome}, a festa esta animada!",
-        "Olá {nome}, vamos aproveita nossa festa.",
-        "Agora a festa ficará melhor, {nome} chegou!",
-        "Olá {nome}, espero que tenha trazido dois milhões de dolares para me dar de presente, risos.",
-        "Parem tudo, {nome} chegou!"
+        "Seja muito bem-vindo, {nome}! fique à vontade",
+        "Que alegria enorme receber você aqui hoje, {nome}",
+        "Olá, {nome}! Estávamos ansiosos pela sua chegada. Entre e aproveite",
+        "É uma honra ter a sua presença na nossa festa, {nome}",
+        "Sinta-se em casa, {nome}! Que bom que você pôde vir",
+        "Seja bem-vindo, {nome}! Que bom receber você na nossa casa.",
+        "Olá, {nome}! Pode entrar. Sua presença é muito bem-vinda.",
+        "Bem-vindo, {nome}! Fique à vontade e aproveite a visita.",
+        "Que bom que você veio, {nome}! Entre e fique à vontade.",
+        "Pode entrar, {nome}! É um prazer receber você aqui.",
+        "Seja muito bem-vindo, {nome}! É um prazer receber você.",
+        "A casa está aberta para você, {nome}! Aproveite a noite.",
+        "Bem-vindo, {nome}! Sua presença é sempre motivo de alegria.",
+        "Que bom que você chegou, {nome}! Divirta-se e sinta-se em casa.",
+        "É ótimo ter você aqui, {nome}! Aproveite cada instante.",
+        "Seja muito bem-vindo, {nome}! É um prazer receber você aqui.",
+        "Olá, {nome}! Que alegria ter sua presença nesta casa.",
+        "Bem-vindo, {nome}. Sinta-se completamente em casa.",
+        "É um prazer recebê-lo, {nome}. Esperamos que se sinta muito bem.",
+        "Seja bem-vindo, {nome}. Sua presença torna tudo mais especial."
+      ]
+    },
+    "Recepção engraçadas para homens": {
+      "frases": [
+        "Chegou o rei da casa, {nome}! Pode entrar, mas o trono ainda é meu.",
+        "Olha só quem apareceu: {nome} em pessoa! A festa oficialmente começou.",
+        "{nome} chegou! Alguém avisa a geladeira pra se esconder.",
+        "Bem-vindo, {nome}. Aviso: aqui a gente não devolve os convidados.",
+        "Entrou o {nome}! Agora sim a casa tem nível.",
+        "Atenção, pessoal! O lendário {nome} acaba de entrar em cena!",
+        "Escondam os petiscos, porque {nome} chegou!",
+        "Finalmente, {nome}! A festa já estava quase começando sem você!",
+        "Agora sim a diversão aumentou uns 37% com a chegada de {nome}!",
+        "Senhores e senhoras, preparem-se: {nome} está oficialmente na área!",
+        "Pode entrar, {nome}! A diretoria aprovou sua entrada. A diretoria sou eu.",
+        "Opa, {nome}! O tapete vermelho está lavando, mas a recepção caprichou.",
+        "Convidado confirmado: {nome}. Talento para conversa fiada: acima da média.",
+        "Entre, {nome}! O porteiro é eletrônico, mas a resenha é presencial.",
+        "Fique à vontade, {nome}! Se perguntarem quem deixou você entrar, diga que foi falha do sistema.",
+        "Atenção, segurança! O {nome} chegou. Escondam as coisas de valor",
+        "Olha quem deu o ar da graça! {nome}, pensei que você tinha se perdido no caminho",
+        "Agora sim a festa começou de verdade, o ilustre {nome} acaba de chegar",
+        "Sejam todos avisados: {nome} está na área e não veio para passar fome",
+        "Finalmente, {nome}! Já estávamos quase mandando uma equipe de resgate atrás de você"
+      ]
+    },
+    "Recepção engraçada para mulheres": {
+      "frases": [
+        "Atenção, pessoal! A {nome} chegou para elevar o nível de beleza deste evento",
+        "Olha quem deu o ar da graça! {nome}, pensei que você ainda estava escolhendo a roupa",
+        "Agora sim a festa começou de verdade, a ilustre {nome} acaba de chegar",
+        "Abram alas que a {nome} chegou! Podem aumentar o som",
+        "Finalmente, {nome}! Estávamos quase começando a festa sem a convidada principal",
+        "Pode entrar, {nome}! O tapete vermelho atrasou, mas a convidada chegou no horário.",
+        "Olha ela, {nome}! Até a campainha ficou sem graça com tanta elegância.",
+        "Convidada confirmada: {nome}. A casa já está autorizada a aumentar o volume da resenha.",
+        "Entre, {nome}! A casa foi arrumada especialmente para você. Evite abrir os armários.",
+        "Chegou, {nome}! Calma, porteiro. É só uma convidada chique, não precisa tocar a fanfarra.",
+        "Atenção, pessoal! O brilho da festa acabou de aumentar com a chegada de {nome}!",
+        "Finalmente, {nome}! O ambiente já estava sentindo falta do seu bom humor.",
+        "Escondam as sobremesas, porque {nome} chegou!",
+        "Agora a decoração ficou completa, {nome} está entre nós!",
+        "Que bom que você chegou, {nome}! A alegria acabou de ganhar reforço.",
+        "Chegou a rainha, {nome}! Pode entrar e comandar tudo.",
+        "Olha só quem apareceu: {nome} em pessoa! A festa oficialmente começou.",
+        "{nome} chegou! Alguém avisa a geladeira pra se esconder.",
+        "Bem-vinda, {nome}. Aviso: aqui a gente não devolve as convidadas.",
+        "Entrou a {nome}! Agora sim a casa tem nível."
+      ]
+    },
+    "boas-vindas engraçadas para mulheres": {
+      "frases": [
+        "Bem-vinda, {nome}! Finalmente alguém que eleva o nível desta bagunça.",
+        "{nome} chegou e o ambiente já melhorou 200%.",
+        "Olá, {nome}! Pode entrar, mas promete não roubar meu marido, tá?",
+        "Seja bem-vinda, {nome}. Aqui a regra é clara: quem chega primeiro escolhe a melhor cadeira.",
+        "{nome} na área! Agora podemos começar a conversa de verdade.",
+        "Bem-vinda, {nome}! Sua missão é se divertir sem moderação.",
+        "A festa agradece sua presença, {nome}! O bom humor acaba de chegar.",
+        "Bem-vinda, {nome}! Seu sorriso já valorizou o ambiente.",
+        "Pode entrar, {nome}! A diversão estava aguardando sua autorização.",
+        "Que alegria ver você aqui, {nome}! Agora está oficialmente aberta a sessão de risadas.",
+        "Bem-vinda, {nome}! A senha do dia é entram, comem e esquecem de ir embora.",
+        "Seja bem-vinda, {nome}! Pode deixar a pose na porta. Aqui todo mundo ri feio.",
+        "Bem-vinda, {nome}! Você foi promovida a fiscal oficial dos petiscos.",
+        "Bem-vinda, {nome}! Se a campainha tocar de novo, finja que faz parte da música.",
+        "Seja bem-vinda, {nome}! Minha função era avisar que você chegou. O resto da festa é com vocês.",
+        "Bem-vinda, {nome}! A regra da casa hoje é simples: proibida a entrada de gente desanimada",
+        "Pode entrar, {nome}, mas já aviso que aqui ninguém tem limite",
+        "Que bom que você veio, {nome}! Já deixei a bebida gelando no ponto certo para você",
+        "Seja bem-vinda, {nome}! Deixe os problemas do lado de fora e traga só a fome e a sede",
+        "Bem-vinda ao paraíso, {nome}! O único requisito aqui é dar muita risada"
+      ]
+    },
+    "Boas-vindas engraçadas para homens": {
+      "frases": [
+        "Bem-vindo, {nome}! A regra da casa hoje é simples: proibida a entrada de gente chata",
+        "Pode entrar, {nome}, mas já aviso que o estoque de comida hoje está sob ameaça",
+        "Que bom que você veio, {nome}! Já reforçamos o gelo só por sua causa",
+        "Seja bem-vindo, {nome}! Deixe a dieta do lado de fora e entre com coragem",
+        "Bem-vindo ao paraíso, {nome}! Aqui o único compromisso é não ir embora cedo",
+        "Bem-vindo, {nome}! Entrada liberada. Para sair, basta dizer que acorda cedo.",
+        "Seja bem-vindo, {nome}! O controle de qualidade pediu para você experimentar o primeiro petisco.",
+        "Bem-vindo, {nome}! Pode deixar os problemas do lado de fora. Eles não estão na lista.",
+        "Bem-vindo, {nome}! A visita acaba de receber autorização para sentar e dar opinião sobre assuntos aleatórios.",
+        "Seja bem-vindo, {nome}! Pode entrar. A inspeção de piadas ruins acontece lá dentro.",
+        "Bem-vindo, {nome}! Sua mesa favorita já está te procurando.",
+        "Pode entrar, {nome}! O departamento da diversão aprovou sua chegada.",
+        "Bem-vindo, {nome}! Agora a festa atingiu a configuração ideal.",
+        "Chegou o grande {nome}! Vamos fingir que não estávamos apostando seu horário de chegada.",
+        "Entre, {nome}! Sua presença foi solicitada com urgência pela alegria da casa.",
+        "Bem-vindo, {nome}! Finalmente alguém que eleva o nível desta bagunça.",
+        "{nome} chegou e o ambiente já melhorou 200%.",
+        "Olá, {nome}! Pode entrar, mas promete não beber tudo sozinho, tá?",
+        "Seja bem-vindo, {nome}. Aqui a regra é clara: quem chega primeiro escolhe a melhor cadeira.",
+        "{nome} na área! Agora podemos começar a conversa de verdade."
+      ]
+    },
+    "para quem gosta de beber bebidas alcoólicas (homens)": {
+      "frases": [
+        "{nome} chegou! A geladeira já está tremendo de medo.",
+        "Bem-vindo, {nome}. O bar está aberto e a conta… a gente vê depois.",
+        "Olha o {nome}! Preparado pra deixar o fígado trabalhar horas extras?",
+        "{nome}, o mestre dos copos, acabou de entrar. Alguém já abre a próxima rodada.",
+        "Chegou {nome}. Hoje o álcool tem dono.",
+        "Bem-vindo, {nome}! Os copos já estavam sentindo sua falta.",
+        "Chegou {nome}! Hora de brindar aos bons momentos.",
+        "A festa agradece sua presença, {nome}! Saúde e diversão!",
+        "Seja bem-vindo, {nome}! Que os brindes venham acompanhados de boas histórias.",
+        "{nome}, a conversa boa já começou, agora só faltava você.",
+        "{nome}, seja bem-vindo ao bar da casa! Hoje tem drinque, água gelada e conversa boa.",
+        "{nome}, nosso degustador chegou. Escolha algo de que goste e aproveite no seu ritmo.",
+        "{nome}, o gelo está pronto e o copo também. Só falta descobrir se você veio pelo drinque ou pela resenha.",
+        "{nome}, hoje o brinde é por sua conta. O discurso tem limite de dez segundos.",
+        "{nome}, o barman da casa aceita pedidos, elogios e críticas em volume baixo.",
+        "Alerta de emergência no bar: {nome} acaba de chegar! Dobrem a produção de gelo",
+        "O terror dos destilados está na área! Seja bem-vindo, {nome}",
+        "Atenção, garçom! Prepare o copo mais fundo da casa porque o {nome} chegou",
+        "Hoje o fígado vai trabalhar dobrado, não é mesmo, {nome}",
+        "Se o estoque acabar antes da meia-noite, já sabemos que a culpa foi sua, {nome}"
+      ]
+    },
+    "para quem gosta de beber bebidas alcoólicas (mulheres):": {
+      "frases": [
+        "Alerta de emergência no bar: {nome} acaba de chegar! Podem abrir a primeira garrafa",
+        "A rainha dos bons drinks está na área! Seja bem-vinda, {nome}",
+        "Atenção, pessoal! Preparem os melhores brindes porque a {nome} chegou",
+        "Hoje ninguém segura a {nome}! Que comecem os trabalhos",
+        "Se o estoque acabar antes da meia-noite, já sabemos quem liderou a equipe, não é, {nome}",
+        "{nome}, a especialista em escolher o melhor drinque da mesa acabou de chegar!",
+        "{nome}, seja bem-vinda ao bar da casa! Quer um drinque ou prefere começar com uma água gelada?",
+        "{nome}, a convidada de honra pode escolher a bebida do primeiro brinde.",
+        "{nome}, nossa degustadora chegou. O cardápio é curto, mas o barman faz cara de quem estudou.",
+        "{nome}, escolha seu copo favorito. O requisito para o brinde é ter uma história boa.",
+        "Bem-vinda, {nome}! Os brindes estavam esperando por você.",
+        "Chegou {nome}! Que a noite seja leve, divertida e cheia de boas risadas.",
+        "Seja muito bem-vinda, {nome}! Saúde e bons momentos para você.",
+        "{nome}, sua presença deixa qualquer encontro mais especial.",
+        "Bem-vinda, {nome}! Que os brindes sejam à amizade e à alegria.",
+        "{nome} chegou! A geladeira já está tremendo de medo.",
+        "Bem-vinda, {nome}. O bar está aberto e a conta… a gente vê depois.",
+        "Olha a {nome}! Preparada pra deixar o fígado trabalhar horas extras?",
+        "{nome}, a mestra dos copos, acabou de entrar. Alguém já abre a próxima rodada.",
+        "Chegou {nome}. Hoje o álcool tem dona."
+      ]
+    },
+    "Quem gosta de comer muito (mulheres)": {
+      "frases": [
+        "{nome} chegou! A cozinha já está em estado de alerta máximo.",
+        "Bem-vinda, {nome}. Esperamos que tenha vindo com fome de verdade.",
+        "Olha a {nome}! Preparada pra fazer justiça à comida?",
+        "{nome}, a rainha do prato cheio, está na área. Alguém reforça o estoque.",
+        "Chegou {nome}. Hoje a comida tem dona.",
+        "Bem-vinda, {nome}! O buffet ficou feliz em saber que você chegou.",
+        "{nome}, as delícias da casa já estão te esperando.",
+        "Seja bem-vinda, {nome}! Hoje a dieta está oficialmente de folga.",
+        "Que bom que chegou, {nome}! Os salgadinhos estavam preocupados.",
+        "Bem-vinda, {nome}! Aproveite cada pedacinho da festa.",
+        "{nome}, a rainha dos petiscos chegou! Tem um lugar guardado perto da mesa.",
+        "{nome}, nossa jurada oficial de sobremesas está convocada. Qual doce merece o primeiro lugar?",
+        "{nome}, o cardápio foi aprovado por unanimidade. Agora só falta o parecer da convidada mais criteriosa.",
+        "{nome}, fique à vontade para repetir. A pessoa que cozinhou vai receber isso como elogio.",
+        "{nome}, chegou a especialista em descobrir onde esconderam o melhor salgadinho da festa.",
+        "Atenção na cozinha! A {nome} chegou, podem liberar a primeira fornada",
+        "Seja bem-vinda, {nome}! Espero que você tenha vindo em jejum hoje",
+        "O terror do buffet acaba de entrar! Fique à vontade para repetir quantas vezes quiser, {nome}",
+        "Hoje a dieta tirou folga, não é, {nome}? Pode atacar a mesa sem culpa",
+        "Se sobrar comida hoje, a {nome} não cumpriu a missão dela direito"
+      ]
+    },
+    "Cantar muito para mulheres": {
+      "frases": [
+        "Preparem os ouvidos e o microfone! A nossa estrela {nome} acaba de chegar",
+        "O palco já tem dona! Seja bem-vinda, {nome}, estamos esperando o seu show",
+        "Atenção, vizinhos! {nome} está na área e o repertório de hoje promete",
+        "Chegou a diva da nossa festa! Pode escolher a primeira música, {nome}",
+        "Se não tiver cantoria da {nome} hoje, a festa nem valeu a pena",
+        "{nome}, a estrela do karaokê chegou! Você escolhe a música e a gente erra o refrão junto.",
+        "{nome}, o microfone está pronto. A cantora principal pode entrar quando quiser.",
+        "{nome}, nossa vocalista chegou! A banda de apoio ensaiou por aproximadamente zero minutos.",
+        "{nome}, diga a primeira música e a gente providencia o coro desafinado.",
+        "{nome}, a plateia já está reunida. Qual clássico vai abrir o seu show?",
+        "Bem-vinda, {nome}! O palco imaginário já é todo seu.",
+        "Que alegria sua chegada, {nome}! As músicas ficaram mais animadas agora.",
+        "{nome}, pode aquecer a voz. A diversão agradece.",
+        "Bem-vinda, {nome}! A trilha sonora da festa acaba de melhorar.",
+        "Que bom que chegou, {nome}! As canções já estavam sentindo sua falta.",
+        "{nome} chegou! O karaokê já está com medo.",
+        "Bem-vinda, {nome}. Pode cantar à vontade… os vizinhos que se virem.",
+        "Olha a {nome}! Preparada pra transformar esta sala em show?",
+        "{nome}, a voz da noite, acabou de entrar. Alguém já liga o microfone.",
+        "Chegou {nome}. Hoje a playlist tem dona."
+      ]
+    },
+    "esposas deixarem seus maridos beberem mais": {
+      "frases": [
+        "{nome}, solta esse marido um pouco! Hoje ele merece beber em paz.",
+        "{nome}, deixa o homem beber tranquilo. A gente devolve ele depois.",
+        "{nome}, autoriza o marido a tomar mais uma? É pela amizade.",
+        "{nome}, relaxa… ele prometeu que amanhã lava a louça.",
+        "{nome}, dá licença pro marido beber. A gente cuida dele.",
+        "Olá, {nome}! Hoje seu marido está autorizado a pedir mais um refrigerante... ou quase isso!",
+        "Bem-vinda, {nome}! Prometemos cuidar bem do seu marido e das histórias que ele contar.",
+        "{nome}, fique tranquila, estamos monitorando a diversão com responsabilidade.",
+        "Que bom que chegou, {nome}! Seu marido já está negociando créditos para mais um brinde.",
+        "Bem-vinda, {nome}! Hoje o bom humor está liberado, mas com moderação.",
+        "{nome}, o seu marido pediu um brinde extra. Que tal um brinde juntos, cada um com a bebida que preferir?",
+        "{nome}, seu marido pediu bis. Você topa escolher a música enquanto ele decide o que vai no copo?",
+        "{nome}, se vocês dois estiverem a fim de ficar mais um pouco, eu anuncio a prorrogação da resenha.",
+        "{nome}, a proposta é um último brinde do casal. Se vocês já estiverem de saída, vale um abraço de despedida.",
+        "{nome}, o pedido dele é um brinde a mais. Se vocês toparem, eu sirvo a piada e cada um escolhe a bebida.",
+        "Atenção, {nome}! O sistema informa que o seu marido merece mais uma rodada hoje",
+        "Olá, {nome}! Por decreto oficial desta festa, seu marido está liberado para beber mais um pouco",
+        "Seja boazinha hoje, {nome}! Deixe o homem aproveitar a noite sem olhar feio",
+        "Aviso importante para {nome}: a felicidade do casal hoje depende de mais um copo cheio para ele",
+        "Oi, {nome}! Você está linda demais hoje para se preocupar com quantas ele já bebeu"
+      ]
+    },
+    "Convites para entrar na diversão": {
+      "frases": [
+        "Ei, {nome}! O sistema detectou baixo nível de animação. Bora levantar esse copo",
+        "Atenção, {nome}! Você não veio até aqui para ficar quieto no canto. Bora curtir",
+        "Alô, {nome}! A festa está só começando, queremos ver você no meio da bagunça",
+        "Ei, {nome}, tira essa cara séria! A ordem da casa agora é sorrir e aproveitar",
+        "Opa, {nome}! O radar de diversão está apitando baixo para você. Hora de mudar isso",
+        "{nome}, está a fim de entrar na brincadeira? Tem vaga na próxima garrafa.",
+        "{nome}, escolha uma música que anime você. A gente capricha no refrão.",
+        "{nome}, vem contar aquela história que sempre faz a mesa toda rir.",
+        "{nome}, vai começar uma rodada nova. Quer jogar ou prefere narrar a bagunça?",
+        "{nome}, aceitamos pedidos de música. Pode escolher aquela que você canta até no carro.",
+        "{nome}, está tudo bem? A diversão está procurando você pela casa.",
+        "Ei, {nome}! Ainda dá tempo de aumentar o nível de animação.",
+        "{nome}, a pista da alegria informou que sente sua falta.",
+        "Vamos lá, {nome}! Hoje é dia de colecionar boas histórias.",
+        "{nome}, seu sorriso tem potencial para melhorar esta festa inteira.",
+        "{nome}, anima aí! A festa ainda não começou de verdade.",
+        "{nome}, para de fingir que está cansado(a). Vamos animar!",
+        "{nome}, acorda! Ainda tem muita diversão pela frente.",
+        "{nome}, chega de modo sério. Agora é hora de bagunçar.",
+        "{nome}, solta o freio! Hoje a meta é se divertir de verdade."
+      ]
+    },
+    "Frases para convidados recém-chegados (homens)": {
+      "frases": [
+        "Olha quem acabou de chegar: {nome}! Bem-vindo à bagunça.",
+        "{nome} acabou de entrar. A festa ganhou reforço.",
+        "Chegou agora o {nome}. Pode deixar as coisas e começar a se divertir.",
+        "Bem-vindo, {nome}. Você chegou na hora certa.",
+        "{nome} na casa! Pode se juntar ao resto da tropa.",
+        "Acabou de chegar o nosso amigo {nome}! Seja muito bem-vindo.",
+        "Pessoal, recebam {nome} com muita alegria!",
+        "Que bom que você chegou, {nome}! A festa agradece.",
+        "Bem-vindo, {nome}! Pode entrar e aproveitar.",
+        "A espera acabou, {nome} já está entre nós!",
+        "{nome}, que bom que você chegou! O pessoal está na sala.",
+        "{nome}, pode entrar! Tem um lugar para você perto da turma.",
+        "Chegou, {nome}! Fique à vontade. Os petiscos estão na mesa.",
+        "{nome}, seja bem-vindo! Pode deixar suas coisas aqui e vir conversar.",
+        "{nome}, você chegou na hora certa. O pessoal acabou de se reunir.",
+        "Acabou de cruzar a porta o nosso grande amigo {nome}! Vamos recebê-lo com aplausos",
+        "Chegou agora na área o {nome}! Puxa uma cadeira e já entra no clima",
+        "Olha quem acabou de estacionar: {nome}! Seja muito bem-vindo",
+        "Atualizando a lista de presença: {nome} acabou de chegar no pedaço",
+        "Diretamente da rua para a nossa festa, recebam o {nome}"
+      ]
+    },
+    "Mulheres recém-chegadas": {
+      "frases": [
+        "Acabou de cruzar a porta a nossa querida amiga {nome}! Vamos recebê-la com aplausos",
+        "Chegou agora na área a {nome}! Puxa uma cadeira e já entra no clima",
+        "Olha quem acabou de chegar brilhando: {nome}! Seja muito bem-vinda",
+        "Atualizando a lista de presença: {nome} acabou de chegar no pedaço",
+        "Diretamente para iluminar a nossa festa, recebam a {nome}",
+        "{nome}, que alegria que você chegou! Tem um lugar guardado para você.",
+        "{nome}, seja bem-vinda! O pessoal está na sala esperando você.",
+        "Chegou, {nome}! Pode entrar. A mesa já está pronta.",
+        "{nome}, fique à vontade! Pode deixar sua bolsa aqui e se juntar à turma.",
+        "{nome}, bem-vinda! A primeira missão é escolher onde quer sentar.",
+        "Acabou de chegar nossa querida {nome}! Seja muito bem-vinda.",
+        "Recebam {nome} com muito carinho!",
+        "Que alegria ter você aqui, {nome}!",
+        "Bem-vinda, {nome}! A festa ficou ainda mais especial.",
+        "Sua presença é muito bem-vinda, {nome}!",
+        "Olha quem acabou de chegar: {nome}! Bem-vinda à bagunça.",
+        "{nome} acabou de entrar. A festa ganhou reforço.",
+        "Chegou agora a {nome}. Pode deixar as coisas e começar a se divertir.",
+        "Bem-vinda, {nome}. Você chegou na hora certa.",
+        "{nome} na casa! Pode se juntar ao resto da tropa."
+      ]
+    },
+    "crianças (meninas)": {
+      "frases": [
+        "Olá, {nome}! Que bom que você veio brincar com a gente.",
+        "Seja bem-vinda, {nome}. Temos brinquedos e coisas gostosas esperando você.",
+        "{nome} chegou! Vamos nos divertir muito hoje.",
+        "Bem-vinda, {nome}. Pode brincar à vontade e se sentir em casa.",
+        "Olá, princesa {nome}! Que alegria ter você aqui.",
+        "Olá, {nome}! Que bom ver você por aqui!",
+        "Bem-vinda, {nome}! Hora de brincar e se divertir.",
+        "Que alegria sua chegada, {nome}!",
+        "Oi, {nome}! Esperamos que você tenha um dia incrível.",
+        "Bem-vinda, {nome}! Muitas aventuras esperam por você.",
+        "Oi, {nome}! Seja bem-vinda, exploradora. Quer descobrir onde estão as brincadeiras?",
+        "{nome}, a nossa convidada especial chegou! Qual seria a primeira brincadeira da festa?",
+        "Olá, {nome}! Hoje você pode escolher um jogo e convidar alguém para jogar junto.",
+        "{nome}, bem-vinda! Se essa festa fosse um desenho, que nome você daria para ela?",
+        "{nome}, a capitã da imaginação chegou! Você prefere desenhar, jogar ou inventar uma brincadeira?",
+        "Olha que princesa linda acabou de chegar! Seja bem-vinda, {nome}",
+        "Oi, {nome}! A festa ficou muito mais alegre e colorida com você aqui",
+        "Seja bem-vinda, {nome}! Espero que você brinque e se divirta muito hoje",
+        "Que alegria ver você, {nome}! Tem muitas coisas gostosas esperando por você",
+        "Chegou a nossa convidada mais fofa! Divirta-se muito, {nome}"
+      ]
+    },
+    "Encerramento da festa (educadas e engraçadas)": {
+      "frases": [
+        "Pessoal, já está na hora de irmos descansar. {nome}, foi um prazer ter você aqui!",
+        "A festa foi incrível, mas o sono está batendo. {nome}, até a próxima!",
+        "Chegou a hora de cada um ir para sua casa. {nome}, obrigado(a) por ter vindo!",
+        "Pessoal, a casa vai fechar. {nome}, foi ótimo ter sua companhia!",
+        "Última chamada: quem não for embora agora vira morador. {nome}, até breve!",
+        "Pessoal, foi incrível receber todos vocês! Agora vamos encerrar para guardar energia para a próxima festa.",
+        "Amigos, a diversão foi ótima, mas até as cadeiras já estão pedindo descanso.",
+        "Chegou a hora de encerrar. Levem as boas lembranças e deixem os pratos para trás!",
+        "Obrigado pela presença! A festa termina hoje, mas a amizade continua amanhã.",
+        "Senhores convidados, o evento foi um sucesso. Agora a equipe de limpeza pede gentilmente a colaboração de todos.",
+        "{nome}, foi muito bom ter você aqui! Vamos encerrar por hoje. Volte sempre.",
+        "{nome}, a festa chegou ao fim. O sofá agradece pela companhia e pede descanso.",
+        "{nome}, obrigado pela visita! Vamos nos despedindo antes que o café da manhã vire parte do evento.",
+        "{nome}, valeu pela resenha! A casa vai entrar no modo silencioso. Até a próxima!",
+        "{nome}, hora do abraço de despedida. A porta está liberada nos dois sentidos, mas o anfitrião já está pensando no pijama.",
+        "Atenção, {nome}! O sistema informa que a festa foi incrível, mas a cama está chamando",
+        "Ei, {nome}, você não precisa ir para casa, mas infelizmente não pode dormir aqui hoje",
+        "Obrigado pela presença maravilhosa, {nome}! Já podemos começar a arrumar a bagunça",
+        "Aviso de encerramento para {nome}: o estoque de alegria acabou por hoje, volte sempre",
+        "Foi ótimo ter você aqui, {nome}! Agora pode ir antes que a gente cobre o aluguel"
+      ]
+    },
+    "Elogios para minha esposa linda:": {
+      "frases": [
+        "{nome}, você está absolutamente deslumbrante hoje.",
+        "{nome}, continua sendo a mulher mais linda que eu já vi.",
+        "{nome}, cada dia que passa você fica ainda mais bonita.",
+        "{nome}, você é minha preferida, sempre.",
+        "{nome}, ter você ao meu lado é o meu maior privilégio.",
+        "{nome}, você é a pessoa mais especial desta casa e da minha vida.",
+        "{nome}, sua beleza impressiona, mas seu coração encanta ainda mais.",
+        "{nome}, cada dia ao seu lado é um presente.",
+        "{nome}, seu sorriso continua sendo meu lugar favorito.",
+        "{nome}, você é a razão de muitos dos melhores momentos da minha vida.",
+        "{nome}, você está linda. Eu ainda fico bobo quando vejo você chegar.",
+        "{nome}, de todas as coisas boas da minha vida, a melhor é dividir a casa e os dias com você.",
+        "{nome}, até uma terça-feira sem planos fica especial quando estou com você.",
+        "{nome}, seu sorriso é a minha parte favorita de chegar em casa.",
+        "{nome}, se eu tivesse que escolher de novo com quem dividir a vida, escolheria você.",
+        "Atenção todos! Acabou de passar a mulher mais linda e incrível do universo: {nome}, meu grande amor",
+        "Que sorte a minha dividir a vida e esta casa com você, {nome}! Você está deslumbrante hoje",
+        "Olhem bem para a {nome}: além de ser a dona do meu coração, é a mulher mais maravilhosa desta festa",
+        "Meu amor, {nome}, você ilumina qualquer lugar onde entra. Te amo mais a cada dia",
+        "A verdadeira estrela desta casa e da minha vida tem nome: {nome}! Você está perfeita"
+      ]
+    },
+    "Fofocas citando o nome do marido": {
+      "frases": [
+        "{nome}, quem era aquela loira que estava te dando carona ontem à tarde",
+        "Atenção meninas, eu vi o {nome} pagando um jantar romântico na semana passada e não era para a esposa",
+        "{nome}, aquela sua amiga do trabalho mandou avisar que está com saudade de você",
+        "Meninas, fiquem de olho aberto hoje porque um dos maridos desta sala tem um contatinho novo no celular",
+        "Atenção esposas, o sistema detectou que um dos rapazes aqui presentes foi visto comprando flores para outra pessoa esta semana",
+        "{nome}, quem era aquela moça que você chamou de meu amor ontem? O áudio cortou bem na hora em que você ia explicar.",
+        "Meninas, eu vi {nome} comprando flores ontem. Quando perguntaram o nome da pessoa no cartão, ele olhou pros dois lados.",
+        "{nome}, quer contar você mesmo por que uma moça te mandou mensagem dizendo que adorou a noite de ontem?",
+        "Meninas, tenho uma fofoca. Um dos rapazes jurou que ia só cortar o cabelo e voltou perfumado, de camisa nova e sorrindo pro celular.",
+        "Atenção, esposas! Um dos maridos daqui foi visto de mãos dadas com uma moça ontem.",
+        "{nome}, afinal de contas, quem era aquela milionária misteriosa que te deu um jatinho semana passada?",
+        "Ei, {nome}, sua esposa já sabe que você foi visto saindo de uma sorveteria acompanhado de três influenciadoras e um cachorro de óculos?",
+        "{nome}, chegou bem da sua turnê internacional ou ainda está escondendo sua carreira secreta de galã de novela?",
+        "Atenção, esposas presentes: recebemos informações de que um dos rapazes desta festa está levando uma vida dupla... durante o dia ele trabalha, e à noite também dorme no sofá!",
+        "Meninas, tenho uma fofoca urgente: um dos homens aqui foi visto sorrindo para outra mulher... mas era a atendente entregando a pizza!",
+        "{nome}, quem era aquela moça que você estava conversando tão animado ontem no bar?",
+        "Gente, eu juro que vi o {nome} saindo de um restaurante com uma desconhecida semana passada…",
+        "{nome}, explica aí pra gente quem era aquela novinha que você estava passeando ontem à noite!",
+        "Meninas, tenho uma fofoca quente: um dos maridos aqui do grupo tá andando com uma novinha…",
+        "Atenção, esposas: um dos rapazes desta casa foi visto em situação suspeita esses dias. Alguém quer se explicar?"
       ]
     }
   }

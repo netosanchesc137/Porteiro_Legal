@@ -892,7 +892,7 @@ class Aplicativo:
         escolha.trace_add("write", carregar)
         carregar()
 
-    def ambientes(self, ambiente_id=None):
+    def ambientes(self, ambiente_id=None, editar_modos=False, posicao_modos=0, mensagem=""):
         self.tela("Cadastro de ambientes")
         lateral, form = self.colunas()
         with banco_desktop() as db:
@@ -931,12 +931,18 @@ class Aplicativo:
 
             ttk.Button(form, text="Salvar", command=salvar_preferencias).pack(anchor="w")
             return
+        botoes = ttk.Frame(form)
+        botoes.pack(side="bottom", fill="x", pady=(8, 0))
         abas = ttk.Notebook(form)
         abas.pack(fill="both", expand=True)
         configuracao = ttk.Frame(abas, padding=12)
         modos_painel = ttk.Frame(abas, padding=12)
         abas.add(configuracao, text="Configuração")
         abas.add(modos_painel, text="Modos e prioridades")
+        if editar_modos:
+            abas.select(modos_painel)
+        ttk.Button(configuracao, text="Editar modos e prioridades",
+                   command=lambda: abas.select(modos_painel)).pack(anchor="w")
         nome = self.campo(configuracao, "Nome do ambiente", atual["nome"] if atual else "")
         perfil = self.campo(configuracao, "Perfil do ambiente", atual["perfil"] if atual else "",
                            ["", *perfis])
@@ -984,23 +990,45 @@ class Aplicativo:
         _, catalogo = ler_modulos()
         marcados = set(json.loads(atual["modulos_json"])) if atual else set()
         prioridades = json.loads(atual["prioridades_json"]) if atual else {}
-        ttk.Label(modos_painel, text="Maior número fala primeiro. Prioridades iguais seguem a ordem da fila.").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        ttk.Label(modos_painel, text="Marque os modos do ambiente e ajuste as prioridades de 0 a 100. "
+                                   "O maior número fala primeiro.",
+                  wraplength=650).pack(anchor="w", pady=(0, 8))
+        canvas = tk.Canvas(modos_painel, bg=FUNDO, highlightthickness=0)
+        barra = ttk.Scrollbar(modos_painel, orient="vertical", command=canvas.yview)
+        barra.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        canvas.configure(yscrollcommand=barra.set)
+        grade = ttk.Frame(canvas, padding=(0, 0, 12, 0))
+        janela_grade = canvas.create_window(0, 0, window=grade, anchor="nw")
+        grade.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda evento: canvas.itemconfigure(janela_grade, width=evento.width))
+        if editar_modos:
+            canvas.after_idle(canvas.yview_moveto, posicao_modos)
+        grade.columnconfigure(0, weight=1)
+        ttk.Label(grade, text="Atendimento e modos").grid(row=0, column=0, sticky="w")
+        ttk.Label(grade, text="Prioridade").grid(row=0, column=1)
+        def rolar(evento):
+            canvas.yview_scroll(-int(evento.delta / 120), "units")
+
+        for widget in (canvas, grade, barra):
+            widget.bind("<MouseWheel>", rolar)
         campos_prioridade = {}
         for linha, (chave, texto, padrao) in enumerate((
             ("atendimento", "Atendimento na entrada", PRIORIDADE_ATENDIMENTO),
             ("aviso", "Aviso de visitante na porta", PRIORIDADE_AVISO),
         ), 1):
-            ttk.Label(modos_painel, text=texto).grid(row=linha, column=0, sticky="w")
+            ttk.Label(grade, text=texto).grid(row=linha, column=0, sticky="w")
             var = tk.StringVar(value=str(prioridades.get(chave, padrao)))
-            ttk.Spinbox(modos_painel, from_=0, to=100, width=8, textvariable=var).grid(row=linha, column=1, padx=10)
+            ttk.Spinbox(grade, from_=0, to=100, width=8, textvariable=var).grid(row=linha, column=1, padx=10, pady=2)
             campos_prioridade[chave] = var
         modos = {}
         for linha, modo in enumerate(catalogo, 3):
             marcado = tk.BooleanVar(value=modo in marcados)
             valor = tk.StringVar(value=str(prioridades.get("modos", {}).get(modo, PRIORIDADE_MODO)))
-            ttk.Checkbutton(modos_painel, text=modo, variable=marcado).grid(row=linha, column=0, sticky="w", pady=2)
-            ttk.Spinbox(modos_painel, from_=0, to=100, width=8, textvariable=valor).grid(row=linha, column=1, padx=10)
+            caixa = ttk.Checkbutton(grade, text=modo, variable=marcado)
+            caixa.grid(row=linha, column=0, sticky="w", pady=2)
+            caixa.bind("<MouseWheel>", rolar)
+            ttk.Spinbox(grade, from_=0, to=100, width=8, textvariable=valor).grid(row=linha, column=1, padx=10, pady=2)
             modos[modo] = (marcado, valor)
 
         def salvar():
@@ -1024,7 +1052,8 @@ class Aplicativo:
             except ValueError:
                 messagebox.showerror("Ambientes", "Informe prioridades inteiras de 0 a 100.")
                 return
-            valores["modos"] = valores_modos
+            valores["modos"] = {m: valor for m, valor in prioridades.get("modos", {}).items() if m in modos}
+            valores["modos"].update(valores_modos)
             if any(c["ambiente_id"] not in (None, ambiente_id) for c in selecionadas):
                 if not messagebox.askyesno("Ambientes", "Mover as câmeras selecionadas dos ambientes anteriores?"):
                     return
@@ -1036,7 +1065,9 @@ class Aplicativo:
             except sqlite3.IntegrityError:
                 messagebox.showerror("Ambientes", "Já existe um ambiente com esse nome.")
                 return
-            self.ambientes(novo)
+            aviso_salvo = "Ambiente atualizado." if atual else "Ambiente criado."
+            self.ambientes(novo, editar_modos=abas.select() == str(modos_painel), posicao_modos=canvas.yview()[0],
+                           mensagem=aviso_salvo + " Use Stop e Play se a operação estiver ativa.")
 
         def excluir():
             if messagebox.askyesno("Ambientes", f'Excluir {atual["nome"]} e desvincular suas câmeras?'):
@@ -1044,11 +1075,10 @@ class Aplicativo:
                     excluir_ambiente(db, ambiente_id)
                 self.ambientes()
 
-        botoes = ttk.Frame(form)
-        botoes.pack(anchor="w", pady=10)
-        ttk.Button(botoes, text="Salvar", command=salvar).pack(side="left")
+        ttk.Button(botoes, text="Salvar alterações" if atual else "Salvar ambiente", command=salvar).pack(side="left")
         ttk.Button(botoes, text="Excluir", command=excluir,
                    state="normal" if atual else "disabled").pack(side="left", padx=6)
+        ttk.Label(botoes, text=mensagem, wraplength=420).pack(side="left", padx=6)
 
     def cameras(self, camera_id=None):
         if not self.administrador:
@@ -1438,16 +1468,28 @@ class Aplicativo:
         atual = catalogo.get(selecionado, {})
         _, frases_por_modo = ler_modulos()
         ttk.Button(lateral, text="Novo modo", command=self.modulos).pack(fill="x")
-        escolhas = tk.Listbox(lateral, exportselection=False, width=24)
-        escolhas.pack(fill="both", expand=True, pady=(6, 0))
+        ttk.Label(lateral, text="Selecione um modo para editar").pack(anchor="w", pady=(6, 0))
+        lista = ttk.Frame(lateral)
+        lista.pack(fill="both", expand=True)
+        escolhas = tk.Listbox(lista, exportselection=False, width=24)
+        barra = ttk.Scrollbar(lista, orient="vertical", command=escolhas.yview)
+        barra.pack(side="right", fill="y")
+        escolhas.configure(yscrollcommand=barra.set)
+        escolhas.pack(side="left", fill="both", expand=True)
         for modulo in catalogo:
             escolhas.insert("end", modulo)
+        if selecionado in catalogo:
+            indice = list(catalogo).index(selecionado)
+            escolhas.selection_set(indice)
+            escolhas.see(indice)
         escolhas.bind("<<ListboxSelect>>", lambda _: self.modulos(escolhas.get(escolhas.curselection()[0])) if escolhas.curselection() else None)
         nome = self.campo(form, "Nome do modo", selecionado, somente_leitura=bool(selecionado))
         ttk.Label(form, text="Frases").pack(anchor="w", pady=(8, 2))
         ttk.Label(form, text="Uma frase por linha. Use {nome}, {observação}, {histórico última data} "
                              "ou {histórico interação frase} para personalizar.",
                   wraplength=650).pack(anchor="w", pady=(0, 8))
+        acoes = ttk.Frame(form)
+        acoes.pack(side="bottom", anchor="w", pady=(6, 0))
         editor = tk.Text(form, height=12, wrap="word", font=("Segoe UI", 11))
         editor.insert("1.0", "\n".join(frases_por_modo.get(selecionado, [])))
         editor.pack(fill="both", expand=True)
@@ -1491,9 +1533,7 @@ class Aplicativo:
                                        (json.dumps([m for m in modulos if m != selecionado], ensure_ascii=False), ambiente_id))
                     salvar_catalogo(dados)
                 self.modulos()
-        acoes = ttk.Frame(form)
-        acoes.pack(anchor="w")
-        ttk.Button(acoes, text="Salvar", command=salvar).pack(side="left")
+        ttk.Button(acoes, text="Salvar alterações" if selecionado else "Salvar modo", command=salvar).pack(side="left")
         if selecionado:
             ttk.Button(acoes, text="Excluir", command=excluir).pack(side="left", padx=8)
 
