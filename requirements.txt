@@ -1,4 +1,5 @@
 opencv-contrib-python>=4.13,<5
+cv2-enumerate-cameras>=1.4,<2; sys_platform == "win32"
 Pillow>=12,<13
 sounddevice>=0.5,<1
 onvif-zeep>=0.2.12,<1

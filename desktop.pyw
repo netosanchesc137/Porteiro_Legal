@@ -7,6 +7,7 @@ import os
 import queue
 import sqlite3
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
@@ -32,7 +33,7 @@ from desktop_dados import (banco_desktop, excluir_ambiente, excluir_fotos_pessoa
 from dispositivos import gravar_voz, microfones_windows, mover_onvif, saidas_windows
 from interacoes import (ARQUIVO, PRIORIDADE_ATENDIMENTO, PRIORIDADE_AVISO, PRIORIDADE_MODO,
                         atribuir_modulos, ler_modulos, ler_perfis)
-from operacao_cameras import SENSIBILIDADES, Captura, fonte_camera, miniatura, operar
+from operacao_cameras import FONTE_WINDOWS, SENSIBILIDADES, Captura, cameras_windows, fonte_camera, miniatura, operar
 from painel_local import CONFIGURACAO, ler_painel
 from usuarios_locais import autenticar, criar_conta, excluir_conta, listar_contas, preparar_usuarios
 from porteiro import falar, salvar_amostra
@@ -83,18 +84,21 @@ class Aplicativo:
         aplicar_tema(raiz)
 
         self.menu = tk.Menu(raiz)
-        self.atalhos = [("Início", self.home)]
-        if administrador:
-            self.atalhos.extend((("Pessoas", self.pessoas), ("Câmeras", self.cameras),
-                                 ("Áudio", self.audio), ("Sensores", self.sensores)))
-        self.atalhos.extend((("Ambientes", self.ambientes), ("Perfil", self.perfis)))
-        if administrador:
-            self.atalhos.append(("Modos e Frases", self.modulos))
-        self.atalhos.append(("Histórico", self.historico))
-        if administrador:
-            self.atalhos.extend((("Telas Android", self.painel_android),
-                                 ("Atendimento na entrada", self.configurar_atendimento),
-                                 ("Administrador", self.contas)))
+        opcoes = (
+            ("Início", self.home, False),
+            ("Histórico", self.historico, False),
+            ("Modos e frases", self.modulos, True),
+            ("Perfil", self.perfis, False),
+            ("Pessoas", self.pessoas, True),
+            ("Áudio", self.audio, True),
+            ("Câmeras", self.cameras, True),
+            ("Sensores", self.sensores, True),
+            ("Ambientes", self.ambientes, False),
+            ("Tela Android", self.painel_android, True),
+            ("Atendimento entrada", self.configurar_atendimento, True),
+            ("Administrador", self.contas, True),
+        )
+        self.atalhos = [(texto, abrir) for texto, abrir, restrito in opcoes if administrador or not restrito]
         for texto, abrir in self.atalhos:
             self.menu.add_command(label=texto, command=abrir)
         self.corpo = ttk.Frame(raiz, padding=26)
@@ -112,8 +116,10 @@ class Aplicativo:
         ttk.Label(self.corpo, text=titulo, style="Titulo.TLabel").pack(anchor="w", pady=(0, 18))
         atalhos = ttk.Frame(self.corpo)
         atalhos.pack(side="bottom", anchor="w", pady=(10, 0))
-        for texto, abrir in self.atalhos:
-            ttk.Button(atalhos, text=texto, command=abrir).pack(side="left", padx=(0, 5))
+        for indice, (texto, abrir) in enumerate(self.atalhos):
+            linha, coluna = divmod(indice, 6)
+            ttk.Button(atalhos, text=texto, command=abrir).grid(
+                row=linha, column=coluna, sticky="ew", padx=(0, 5), pady=(0, 4))
 
     def contas(self):
         if not self.administrador:
@@ -233,6 +239,13 @@ class Aplicativo:
                 endereco = ipaddress.IPv4Address(ip.get().strip())
                 if not endereco.is_private or endereco.is_unspecified or endereco.is_loopback or endereco.is_link_local:
                     raise ValueError
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as verificacao:
+                        verificacao.bind((str(endereco), 0))
+                except OSError:
+                    messagebox.showerror("Telas Android", "Esse IPv4 não está disponível neste PC. Confira o IPv4 atual com ipconfig.",
+                                         parent=self.raiz)
+                    return
                 dados = dict(ip=str(endereco), porta=8765, camera=opcoes[camera.get()],
                              token=atual.get("token") or secrets.token_urlsafe(32))
                 CONFIGURACAO.write_text(json.dumps(dados), encoding="utf-8")
@@ -826,9 +839,9 @@ class Aplicativo:
         atual = next((rotulo for rotulo, i in rotulos.items() if i == selecionado), "")
         escolha = self.campo(form, "Dispositivo Zigbee", atual, ["", *rotulos])
         nome = self.campo(form, "Nome para exibir nos ambientes")
-        dp = self.campo(form, "DP de presença")
-        positivos = self.campo(form, "Valores de presença, separados por vírgula")
-        negativos = self.campo(form, "Valores de ausência, separados por vírgula")
+        dp = self.campo(form, "DP de presença (número do ponto de dados que informa a ocupação, ex. 1)")
+        positivos = self.campo(form, "Valores de presença (estados de ambiente ocupado, ex. presence, move)")
+        negativos = self.campo(form, "Valores de ausência (estados de ambiente vazio, ex. none)")
         acoes = ttk.Frame(form)
         acoes.pack(anchor="w", pady=10)
 
@@ -861,6 +874,21 @@ class Aplicativo:
         testar_botao = ttk.Button(acoes, text="Testar sensor salvo",
                                   command=lambda: self.testar_presenca(f"tuya.{rotulos[escolha.get()]}"))
         testar_botao.pack(side="left", padx=8)
+        ajuda = ttk.LabelFrame(form, text="Como configurar e testar", padding=10)
+        ajuda.pack(fill="x", pady=(4, 0))
+        for instrucao in (
+            "1. Selecione o dispositivo Zigbee e confira os valores sugeridos. O DP é um número. "
+            "Use o ponto que informa a ocupação do ambiente. Nos radares da Entrada e da Sala, ele é o DP 1.",
+            "2. Digite os valores enviados pelo sensor, separados por vírgula e sem aspas. "
+            "Nos radares da Entrada e da Sala, presence e move indicam presença, e none indica ausência. "
+            "Um sensor booleano pode usar true para presença e false para ausência.",
+            "3. Salve e clique em Testar sensor salvo com alguém no ambiente. Em seguida, saia, aguarde a indicação "
+            "de ausência no Smart Life e teste novamente. Se a mensagem mostrar somente o DP 9 nesses radares, "
+            "o hub informou a distância. Mude a ocupação e repita o teste para receber o DP 1.",
+            "4. Quando os dois testes derem certo, selecione o sensor em Ambientes e salve. "
+            "Se o Porteiro estiver em operação, use Stop e Play para aplicar o vínculo.",
+        ):
+            ttk.Label(ajuda, text=instrucao, wraplength=710, justify="left").pack(anchor="w", pady=2)
         escolha.trace_add("write", carregar)
         carregar()
 
@@ -1042,7 +1070,36 @@ class Aplicativo:
         for aba, titulo in ((video, "Vídeo"), (audio, "Áudio"), (motores, "Motores ONVIF")):
             abas.add(aba, text=titulo)
         nome = self.campo(video, "Nome", atual["nome"] if atual else "")
-        fonte = self.campo(video, "Endereço RTSP ou índice da webcam", atual["fonte"] if atual else "0")
+        fonte_salva = atual["fonte"] if atual else "0"
+        fontes_usb = {"Câmera do Windows cadastrada": fonte_salva} if fonte_salva.startswith(FONTE_WINDOWS) else {}
+        fonte = self.campo(video, "Fonte de vídeo (Windows, RTSP ou índice)", next(iter(fontes_usb), fonte_salva))
+
+        def fonte_selecionada():
+            valor = fonte.get().strip()
+            return fontes_usb.get(valor, valor)
+
+        def procurar_camera():
+            def mostrar(opcoes):
+                if not video.winfo_exists():
+                    return
+                if not opcoes:
+                    messagebox.showinfo("Câmeras do Windows", "Nenhuma câmera foi encontrada.")
+                    return
+                janela = self.janela("Câmeras do Windows")
+                selecionada = next((nome for nome, (caminho, _) in opcoes.items()
+                                    if caminho == fonte_selecionada()), next(iter(opcoes)))
+                escolha = self.campo(janela, "Dispositivo de vídeo", selecionada, list(opcoes))
+
+                def selecionar():
+                    rotulo = escolha.get()
+                    fontes_usb[rotulo] = opcoes[rotulo][0]
+                    fonte.set(rotulo)
+                    janela.destroy()
+
+                ttk.Button(janela, text="Selecionar", command=selecionar).pack(pady=8)
+            self.tarefa(cameras_windows, mostrar)
+
+        ttk.Button(video, text="Escolher câmera do Windows", command=procurar_camera).pack(anchor="w", pady=(4, 0))
         funcao = self.campo(video, "Função", atual["funcao"] if atual else FUNCOES[0], FUNCOES)
         automatico = tk.BooleanVar(value=bool(atual and atual["cadastro_automatico"]))
         ttk.Checkbutton(video, text="Permitir cadastro automático na entrada",
@@ -1198,19 +1255,19 @@ class Aplicativo:
             if self.servico_ativo() or (self.processo and self.processo.poll() is None):
                 messagebox.showinfo("Câmera em uso", "Use Stop na Home ou feche a captura com Q.")
                 return
-            if not fonte.get().strip():
+            if not fonte_selecionada():
                 messagebox.showerror("Câmera", "Informe a fonte de vídeo.")
                 return
             self.parar_previa()
             imagem.configure(text="Conectando à câmera…", image="")
-            self.previa = Captura(fonte_camera(fonte.get().strip()))
+            self.previa = Captura(fonte_camera(fonte_selecionada()))
             atualizar(self.previa)
 
         def salvar():
             if not porta.get().isdecimal() or not 1 <= int(porta.get()) <= 65535:
                 messagebox.showerror("Câmera", "Informe uma porta ONVIF de 1 a 65535.")
                 return
-            dados = (nome.get().strip(), fonte.get().strip(), funcao.get(), int(automatico.get()),
+            dados = (nome.get().strip(), fonte_selecionada(), funcao.get(), int(automatico.get()),
                      microfone(), alto(), int(mic_interno.get()), int(alto_interno.get()),
                      int(ptz.get()), host.get().strip(), int(porta.get()), usuario.get(), senha.get(), sensibilidade.get())
             if not all(dados[:3]):

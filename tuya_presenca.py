@@ -130,6 +130,9 @@ class GatewayTuya:
             raise ValueError("O hub não retornou os dados do sensor. Confira a rede, a chave, a versão e o node_id.")
         return resposta["dps"]
 
+    def solicitar_estado(self, dispositivo):
+        self.filhos[dispositivo].status(nowait=True)
+
     def receber(self):
         resposta = self.hub.receive()
         if isinstance(resposta, dict) and isinstance(resposta.get("dps"), dict):

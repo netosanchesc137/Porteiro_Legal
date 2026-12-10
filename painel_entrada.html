@@ -4,9 +4,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Porteiro Inteligente</title>
 <style>
-  body { margin: auto; max-width: 44rem; padding: 1rem; font: 1.1rem system-ui; background: #edf2f5; color: #172c3c; }
-  h1 { font-size: 1.7rem; }
-  #video { display: grid; place-items: center; min-height: 10rem; background: #182b39; color: white; border-radius: .8rem; overflow: hidden; }
+  :root { color-scheme: dark; }
+  body { margin: auto; max-width: 44rem; padding: 1rem; font: 1.1rem system-ui; background: #0d0b1a; color: #e8e6ff; }
+  h1 { font-size: 1.7rem; color: #00f0ff; }
+  #video { display: grid; place-items: center; min-height: 10rem; background: #171430; border: 1px solid #3a2f7a; border-radius: .8rem; overflow: hidden; }
   img { width: 100%; height: clamp(14rem, 52svh, 34rem); object-fit: contain; }
   @media (orientation: portrait) {
     body { padding: .65rem; }
@@ -15,8 +16,9 @@
   }
   form, #confirmacao { margin-top: 1rem; }
   input, button { box-sizing: border-box; font: inherit; min-height: 3.2rem; padding: .65rem; border-radius: .5rem; }
-  input { width: 100%; margin: .5rem 0; border: 1px solid #637888; }
-  button { min-width: 6rem; color: white; background: #22556a; border: 0; margin-right: .5rem; }
+  input { width: 100%; margin: .5rem 0; color: #e8e6ff; background: #1f1b3d; border: 1px solid #a855f7; }
+  button { min-width: 6rem; color: #0d0b1a; background: #a855f7; border: 0; margin-right: .5rem; }
+  :focus-visible { outline: 2px solid #00f0ff; outline-offset: 2px; }
   button:disabled { opacity: .55; }
   [hidden] { display: none !important; }
 </style>

@@ -102,11 +102,8 @@ class SensoresPresenca:
                 for dispositivo in gateway.filhos:
                     if self.parar.is_set():
                         return
-                    try:
-                        dps = gateway.consulta(dispositivo)
-                    except (ValueError, OSError):
-                        continue
-                    self.registrar_tuya(gateway, dispositivo, dps)
+                    # Receba consultas e eventos pelo mesmo caminho e na ordem do hub.
+                    gateway.solicitar_estado(dispositivo)
                 proxima_consulta = monotonic() + 5
             evento = gateway.receber()
             if evento:

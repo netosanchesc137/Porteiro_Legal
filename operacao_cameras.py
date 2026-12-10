@@ -34,6 +34,21 @@ def fonte_camera(fonte):
     return int(fonte) if fonte.isdecimal() else fonte
 
 
+FONTE_WINDOWS = "dshow:"
+
+
+def cameras_windows():
+    try:
+        from cv2_enumerate_cameras import enumerate_cameras
+    except ImportError as erro:
+        raise ValueError("Instale as dependências do requirements.txt para listar as câmeras do Windows.") from erro
+    dispositivos = {}
+    for camera in enumerate_cameras(cv2.CAP_DSHOW):
+        if camera.path:
+            dispositivos[f"{camera.name} · {camera.index}"] = (FONTE_WINDOWS + camera.path, camera.index)
+    return dispositivos
+
+
 def diagnosticar_video(fonte, abriu):
     if not isinstance(fonte, str) or not fonte.lower().startswith("rtsp://"):
         return "Não foi possível ler o vídeo da câmera."
@@ -145,8 +160,16 @@ class Captura:
         while not self.parar.is_set():
             camera = cv2.VideoCapture()
             abriu = False
+            erro_local = ""
             try:
-                if isinstance(fonte, str):
+                if isinstance(fonte, str) and fonte.startswith(FONTE_WINDOWS):
+                    indice = next((indice for caminho, indice in cameras_windows().values() if caminho == fonte), None)
+                    if indice is None:
+                        erro_local = "A câmera selecionada não está disponível no Windows."
+                    else:
+                        abriu = camera.open(indice, cv2.CAP_DSHOW)
+                        erro_local = "A câmera foi encontrada, mas não enviou vídeo. Confira se ela está em uso."
+                elif isinstance(fonte, str):
                     abriu = camera.open(fonte, cv2.CAP_FFMPEG, [
                         cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000,
                         cv2.CAP_PROP_READ_TIMEOUT_MSEC, 8000,
@@ -162,12 +185,14 @@ class Captura:
                     self.parar.wait(0.03)
             except cv2.error:
                 pass
+            except (ValueError, OSError) as erro:
+                erro_local = str(erro)
             finally:
                 camera.release()
             self.quadro = None
             if self.parar.is_set():
                 break
-            self.erro = diagnosticar_video(fonte, abriu)
+            self.erro = erro_local or diagnosticar_video(fonte, abriu)
             if not reconectar or self.parar.wait(2):
                 break
 
@@ -515,9 +540,12 @@ def operar(parar, painel_config=None):
     if camera_painel in cadastros:
         try:
             painel = PainelLocal(painel_config, cadastros[camera_painel])
-        except OSError:
+        except OSError as erro:
             cadastros[camera_painel].painel = False
-            informar(camera_painel, "Não foi possível abrir o painel Android na porta configurada.")
+            mensagem = ("O IPv4 do painel mudou. Atualize o endereço em Telas Android."
+                        if getattr(erro, "winerror", None) == 10049
+                        else "Não foi possível abrir o painel Android na porta configurada.")
+            informar(camera_painel, mensagem)
 
     def atendimento_ocupa(ambiente, prioridade):
         return (prioridade <= prioridades[ambiente].get("atendimento", PRIORIDADE_ATENDIMENTO)
