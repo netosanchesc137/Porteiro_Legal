@@ -3,6 +3,7 @@ import math
 import random
 import re
 import unicodedata
+from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -133,7 +134,8 @@ class Interacoes:
         self.intervalos = intervalos
         self.modulos = modulos
         self.perfis = perfis
-        self.proxima_fala = {}
+        self.em_reproducao = {}
+        self.ultima_fala_no_ambiente = {}
         self.ultimas_frases = {}
         self.frases_usadas = {}
         self.fila = {}
@@ -196,12 +198,12 @@ class Interacoes:
         self.encontros_anteriores.pop(nome, None)
         for chave, fala in list(self.fila.items()):
             if fala.pessoa == nome:
-                self.remover_da_fila(chave)
+                self.remover_da_fila(chave, "cancelada_sem_presenca")
 
-    def remover_da_fila(self, chave):
+    def remover_da_fila(self, chave, estado="cancelada"):
         fala = self.fila.pop(chave)
         if self.cancelar_fala and fala.registro is not None:
-            self.cancelar_fala(fala.registro)
+            self.cancelar_fala(fala.registro, estado)
 
     def escolher_pessoa(self, ambiente, modo, pessoas, preferida=None):
         chave = (ambiente, modo)
@@ -215,33 +217,55 @@ class Interacoes:
         return preferida if preferida in alternativas else random.choice(alternativas)
 
     def emitir_se_previsto(self, ambiente, modos, presentes, agora, emitir, pode_emitir=None, agendar=None,
-                           intervalos=None, prioridades=None):
+                           intervalos=None, prioridades=None, reagendar=None, presenca_recente=None):
         intervalos = self.intervalos if intervalos is None else intervalos
         prioridades = prioridades or {}
         ativos = intervalos.keys() & self.modulos.keys() & modos
+        futuro = self.em_reproducao.get(ambiente)
+        if futuro is not None and futuro.done():
+            del self.em_reproducao[ambiente]
+            try:
+                fim = futuro.result()
+            except Exception:
+                fim = None
+            if fim is not None:
+                self.ultima_fala_no_ambiente[ambiente] = fim
+        fim = self.ultima_fala_no_ambiente.get(ambiente)
         for chave in list(self.fila):
-            if chave[0] == ambiente and chave[1] not in ativos:
+            if chave[0] != ambiente:
+                continue
+            if presenca_recente is not None and not presenca_recente(self.fila[chave].pessoa):
+                self.remover_da_fila(chave, "cancelada_sem_presenca")
+            elif chave[1] not in ativos:
                 self.remover_da_fila(chave)
         elegiveis = {}
         for modo in sorted(ativos):
             chave = (ambiente, modo)
             pessoas = sorted(nome for nome in presentes if modo in self.perfis.get(nome, ()))
             fala = self.fila.get(chave)
+            quando = fim + intervalos[modo] if fim is not None else agora
             if fala is not None and fala.pessoa not in pessoas:
                 self.remover_da_fila(chave)
                 fala = None
             if not pessoas:
                 continue
             elegiveis[modo] = pessoas
+            if ambiente in self.em_reproducao:
+                continue
             if fala is None:
                 pessoa = self.escolher_pessoa(ambiente, modo, pessoas)
                 original = self.escolher(modo, ambiente)
-                quando = self.proxima_fala.get(chave, agora)
                 fala = FalaProgramada(quando, random.random(), pessoa, original, self.renderizar(original, pessoa))
                 if agendar is not None:
                     fala.registro = agendar(modo, fala)
                 self.fila[chave] = fala
-        prontos = [(-prioridades.get(modo, PRIORIDADE_MODO), fala.quando, fala.sorteio, modo)
+            elif fim is not None and fala.quando != quando:
+                fala.quando = quando
+                if reagendar is not None and fala.registro is not None:
+                    reagendar(fala)
+        if ambiente in self.em_reproducao:
+            return
+        prontos = [(fala.quando, -prioridades.get(modo, PRIORIDADE_MODO), fala.sorteio, modo)
                    for (local, modo), fala in self.fila.items()
                    if local == ambiente and modo in ativos and fala.quando <= agora]
         if prontos:
@@ -253,8 +277,12 @@ class Interacoes:
                 return
             # Atualiza os marcadores quando chega a hora, pois o histórico pode ter mudado.
             fala.frase = self.renderizar(fala.original, fala.pessoa)
-            if emitir(modo, fala):
-                self.proxima_fala[chave] = agora + intervalos[modo]
+            resultado = emitir(modo, fala)
+            if resultado:
+                if isinstance(resultado, Future):
+                    self.em_reproducao[ambiente] = resultado
+                else:
+                    self.ultima_fala_no_ambiente[ambiente] = agora
                 self.ultimas_frases[chave] = fala.original
                 self.frases_usadas[chave].add(fala.original)
                 self.pessoas_usadas[chave].add(fala.pessoa)

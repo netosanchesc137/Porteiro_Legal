@@ -4,7 +4,7 @@ import socket
 import sqlite3
 import threading
 import tkinter as tk
-from concurrent.futures import CancelledError, ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
@@ -18,13 +18,13 @@ from atendimento_entrada import AtendimentoEntrada
 from audio_prioritario import AudioPrioritario, Cancelamento
 from desktop_dados import (agendar_interacao, banco_desktop,
                            encerrar_fila, existe_tabela, iniciar_interacao,
-                           listar_ambientes, registrar_pendente, terminar_interacao,
+                           listar_ambientes, reagendar_interacao, registrar_pendente, terminar_interacao,
                            ultima_interacao)
 from dispositivos import gravar_voz, transcrever_confirmacao, transcrever_nome
 from interacoes import (Interacoes, PRIORIDADE_ATENDIMENTO, PRIORIDADE_AVISO, PRIORIDADE_MODO,
                         intervalos_perfil, ler_modulos, ler_perfis, perfil_em_horario)
 from painel_local import PainelLocal
-from porteiro import (LIMIAR_RECONHECIMENTO, QUADROS_PARA_CUMPRIMENTAR,
+from porteiro import (ATIVACAO_PADRAO_ENTRADA, LIMIAR_RECONHECIMENTO, QUADROS_PARA_CUMPRIMENTAR,
                      SEGUNDOS_PARA_NOVA_VISITA, carregar_amostras, desenhar_nomes,
                      falar, preparar_rosto, recortar_rosto, registrar_encontro)
 from sensores import SensoresPresenca
@@ -74,6 +74,7 @@ def diagnosticar_video(fonte, abriu):
 
 
 PRESENCA_AMBIENTE_SEGUNDOS = 60 * 60
+PRESENCA_FALA_SEGUNDOS = 5 * 60
 SENSIBILIDADES = {
     "Conservadora": (8, .10, 2, 1.0, 1.15),
     "Equilibrada": (6, .075, 1, .65, .85),
@@ -129,7 +130,7 @@ class Presencas:
                 for nome in nomes:
                     candidatos.setdefault(nome, []).append(i)
         for nome, (_, instante) in list(self.vistas.items()):
-            if nome in saidas or agora - instante >= PRESENCA_AMBIENTE_SEGUNDOS:
+            if nome in saidas or agora - instante >= PRESENCA_FALA_SEGUNDOS:
                 del self.vistas[nome]
         for nome, ids in candidatos.items():
             if nome in saidas:
@@ -146,6 +147,11 @@ class Presencas:
         for nome, (i, _) in self.vistas.items():
             ambientes.setdefault(self.cameras[i]["ambiente_id"], {})[nome] = i
         return ambientes
+
+    def recente(self, pessoa, ambiente, agora):
+        visto = self.vistas.get(pessoa)
+        return (visto is not None and self.cameras[visto[0]].get("ambiente_id") == ambiente
+                and agora - visto[1] < PRESENCA_FALA_SEGUNDOS)
 
 
 class Captura:
@@ -350,13 +356,15 @@ def configurar_ambientes(cameras, ambientes):
     return list(dict.fromkeys(saidas))
 
 
-def publicar_fala(saida, ambiente, camera, modo, fala, publicar, cancelar, permitido):
+def publicar_fala(saida, ambiente, camera, modo, fala, publicar, cancelar, permitido, reproduzir=falar,
+                  presenca_recente=lambda: True):
     momento = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     evento = {"momento_utc": momento, "ambiente": ambiente, "camera": camera,
               "modo": modo, "pessoa": fala.pessoa, "frase": fala.frase}
     try:
         if cancelar.is_set() or not permitido():
-            terminar_interacao(fala.registro, "cancelada")
+            estado = "cancelada" if presenca_recente() else "cancelada_sem_presenca"
+            terminar_interacao(fala.registro, estado)
             return
         if not iniciar_interacao(fala.registro, momento, camera, fala.frase, fala.pessoa):
             return
@@ -366,8 +374,9 @@ def publicar_fala(saida, ambiente, camera, modo, fala, publicar, cancelar, permi
     publicar("ATIVIDADE", {**evento, "estado": "Falando"})
     reproduzida = False
     try:
-        reproduzida = falar(fala.frase, saida, cancelar)
+        reproduzida = reproduzir(fala.frase, saida, cancelar)
     finally:
+        fim = monotonic()
         estado = "falada" if reproduzida else "interrompida" if cancelar.is_set() else "falhou"
         try:
             terminar_interacao(fala.registro, estado)
@@ -377,6 +386,19 @@ def publicar_fala(saida, ambiente, camera, modo, fala, publicar, cancelar, permi
             texto = {"falada": "Frase reproduzida", "interrompida": "Fala interrompida",
                      "falhou": "Falha ao reproduzir"}
             publicar("ATIVIDADE", {**evento, "estado": texto[estado]})
+    return fim
+
+
+def modos_dos_perfis(perfis, horario):
+    audivel = False
+    intervalos = {}
+    for perfil in perfis:
+        if not perfil["audivel"] or not perfil_em_horario(perfil, horario):
+            continue
+        audivel = True
+        for modo, intervalo in perfil["intervalos"].items():
+            intervalos[modo] = min(intervalos.get(modo, intervalo), intervalo)
+    return audivel, intervalos
 
 
 def operar(parar, painel_config=None):
@@ -390,6 +412,8 @@ def operar(parar, painel_config=None):
         }
         cameras = {r["id"]: dict(r) for r in db.execute("SELECT * FROM cameras ORDER BY id")}
         ambientes = listar_ambientes(db)
+        ativacao_audio = dict(db.execute("SELECT dispositivo, ativacao_segundos FROM dispositivos_audio "
+                                        "WHERE tipo='alto_falante' AND ativacao_segundos IS NOT NULL"))
         perfis = ler_perfis(db)
         observacoes = {r["nome"]: r["observacoes"] for r in db.execute("SELECT nome, observacoes FROM detalhes_pessoa")}
         tem_amostras = existe_tabela(db, "amostras")
@@ -397,7 +421,7 @@ def operar(parar, painel_config=None):
         cameras = {0: {"nome": "Webcam local", "fonte": "0", "funcao": "Entrada",
                        "alto_falante": "", "alto_falante_interno": False}}
     interacoes = Interacoes({}, modulos, perfis, observacoes=observacoes, consultar_historico=ultima_interacao,
-                           cancelar_fala=lambda identificador: terminar_interacao(identificador, "cancelada"))
+                           cancelar_fala=terminar_interacao)
     presencas = Presencas(cameras)
     detector = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"))
     detector_olhos = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_eye_tree_eyeglasses.xml"))
@@ -414,15 +438,29 @@ def operar(parar, painel_config=None):
     mosaico = Mosaico(cameras, "Câmeras do Porteiro Inteligente", parar)
     capturas = {i: Captura(fonte_camera(c["fonte"]), reconectar=True) for i, c in cameras.items()}
     audio = AudioPrioritario()
-    tarefas = {}
     entradas = {i: c for i, c in cameras.items() if c["funcao"] == "Entrada"}
     conversas = ThreadPoolExecutor(max_workers=max(2, 2 * len(entradas)))
     configurar_ambientes(cameras, ambientes)
+    for camera in entradas.values():
+        if not camera["alto_falante_interno"]:
+            ativacao_audio.setdefault(camera["alto_falante"], ATIVACAO_PADRAO_ENTRADA)
+    ultimo_audio = {}
+
+    def reproduzir(frase, saida, cancelar):
+        if cancelar.is_set():
+            return False
+        espera = ativacao_audio.get(saida, 0) if frase and monotonic() - ultimo_audio.get(saida, -float("inf")) >= 5 else 0
+        sucesso = falar(frase, saida, cancelar, ativacao_segundos=espera)
+        if sucesso:
+            ultimo_audio[saida] = monotonic()
+        return sucesso
     agendamentos = []
     nomes_ambientes = {a["id"]: a["nome"] for a in ambientes}
-    configuracoes = {a["id"]: perfis_horario.get(a["perfil"]) for a in ambientes}
+    configuracoes = {a["id"]: [perfis_horario[nome] for nome in json.loads(a["perfis_json"])
+                               if nome in perfis_horario] for a in ambientes}
     prioridades = {a["id"]: json.loads(a["prioridades_json"]) for a in ambientes}
     audio_habilitado = {}
+    modos_habilitados = {}
     sensores_ativos = {}
     for ambiente in ambientes:
         vinculadas = [i for i, camera in cameras.items() if camera.get("ambiente_id") == ambiente["id"]]
@@ -454,12 +492,14 @@ def operar(parar, painel_config=None):
     def reproduzir_atendimento(i, frase, cancelar):
         camera = cameras[i]
         ambiente = camera.get("ambiente_id")
-        permitido = lambda: audio_habilitado.get(ambiente, False)
+        def permitido():
+            return (audio_habilitado.get(ambiente, False) or (i in cadastros and cadastros[i].ativo()))
+
         if not permitido() or cancelar.is_set():
             return False
         saida = camera["alto_falante"]
-        prioridade = prioridades.get(ambiente, {}).get("atendimento", PRIORIDADE_ATENDIMENTO)
-        futuro = audio.enviar(saida, prioridade, lambda sinal: falar(
+        prioridade = PRIORIDADE_ATENDIMENTO + 1 if i in entradas else PRIORIDADE_ATENDIMENTO
+        futuro = audio.enviar(saida, prioridade, lambda sinal: reproduzir(
             frase, saida, Cancelamento(sinal, cancelar, parar, permitido=permitido)
         ))
         try:
@@ -492,6 +532,7 @@ def operar(parar, painel_config=None):
 
         if not destinos:
             informar(camera_id, "Nenhum ambiente está habilitado para receber o aviso da entrada.")
+        avisos = []
         for saida, (prioridade, a, nome) in destinos.items():
             def repetir(sinal, a=a, saida=saida, nome=nome):
                 cancelar = Cancelamento(sinal, parar, permitido=lambda: audio_habilitado.get(a, False))
@@ -502,9 +543,11 @@ def operar(parar, painel_config=None):
                 for _ in range(3):
                     if cancelar.is_set():
                         break
-                    falar(frase, saida, cancelar)
+                    reproduzir(frase, saida, cancelar)
 
-            audio.enviar(saida, prioridade, repetir)
+            avisos.append(audio.enviar(saida, prioridade, repetir))
+        while avisos and not parar.is_set():
+            _, avisos = wait(avisos, timeout=.2)
 
     def ouvir(camera, fase, espera, cancelar):
         fonte = camera["fonte"] if camera["microfone_interno"] else None
@@ -519,8 +562,8 @@ def operar(parar, painel_config=None):
             informar(i, "Cadastro pendente para revisão.")
 
     def avisar(i, nome):
-        frase = (f"Atenção, {nome} está na porta aguardando." if nome
-                 else "Atenção, há uma pessoa aguardando na porta.")
+        frases = cadastros[i].frases
+        frase = frases["aviso_nome"].format(nome=nome) if nome else frases["aviso_sem_nome"]
         distribuir_aviso(frase, i)
 
     camera_painel = int(painel_config["camera"]) if painel_config else None
@@ -547,10 +590,11 @@ def operar(parar, painel_config=None):
                         else "Não foi possível abrir o painel Android na porta configurada.")
             informar(camera_painel, mensagem)
 
-    def atendimento_ocupa(ambiente, prioridade):
-        return (prioridade <= prioridades[ambiente].get("atendimento", PRIORIDADE_ATENDIMENTO)
-                and any(cadastro.ativo() for i, cadastro in cadastros.items()
-                        if cameras[i].get("ambiente_id") == ambiente))
+    def atendimento_ocupa(ambiente):
+        return any((cadastro.ativo() or (monotonic() >= cadastro.proximo
+                    and sinais_visuais[i].desde is not None and sensores_ativos.get(ambiente) is True))
+                   for i, cadastro in cadastros.items()
+                   if cameras[i].get("ambiente_id") == ambiente)
 
     visitas = Visitas(interacoes, cameras, emitir, atender=lambda i, nome: True)
     ultimos, contagens, deteccoes, com_video = {}, {}, {}, set()
@@ -582,8 +626,9 @@ def operar(parar, painel_config=None):
                     video_ate = agora + 10
                 elif agora >= video_ate:
                     cadastros[camera_painel].jpeg = b""
-            for a, perfil in configuracoes.items():
-                audio_habilitado[a] = bool(perfil and perfil["audivel"] and perfil_em_horario(perfil, horario_local))
+            for a, perfis in configuracoes.items():
+                audio_habilitado[a], modos_habilitados[a] = modos_dos_perfis(perfis, horario_local)
+            novos_quadros = set()
             for i, captura in capturas.items():
                 quadro = captura.quadro
                 if quadro is None:
@@ -649,6 +694,7 @@ def operar(parar, painel_config=None):
                 anterior = contagens.get(i, {})
                 contagens[i] = {nome: anterior.get(nome, 0) + 1 for nome in conhecidos}
                 deteccoes[i] = {n for n in conhecidos if contagens[i][n] >= QUADROS_PARA_CUMPRIMENTAR}
+                novos_quadros.add(i)
                 if i in cadastros:
                     ambiente = cameras[i].get("ambiente_id")
                     liberada = ocupacao.get(ambiente) is True
@@ -669,7 +715,7 @@ def operar(parar, painel_config=None):
                     rosto = (recortar_rosto(quadro, rostos_validos[0])
                              if confirmada and len(rostos_validos) == 1 and not conhecidos else None)
                     cadastro = cadastros[i]
-                    if audio_habilitado.get(ambiente):
+                    if audio_habilitado.get(ambiente) or cadastro.ativo():
                         foto = None
                         captura_inicial = not cadastro.ativo() and agora >= cadastro.proximo and cadastro.capturar
                         if rosto is not None and (captura_inicial or (cadastro.ativo() and cadastro.precisa_foto(agora))):
@@ -691,13 +737,13 @@ def operar(parar, painel_config=None):
                     and (i not in entradas or i in entradas_confirmadas))
             }
             visitas.atualizar(deteccoes_liberadas, agora)
-            presencas.atualizar(deteccoes_liberadas, agora)
+            presencas.atualizar({i: deteccoes_liberadas[i] for i in novos_quadros
+                                 if i in deteccoes_liberadas}, agora)
             presentes_por_ambiente = presencas.por_ambiente()
             for ambiente_id, saida, modos in agendamentos:
                 presentes = {nome: i for nome, i in presentes_por_ambiente.get(ambiente_id, {}).items()
                              if nome in visitas.ativas and ocupacao.get(ambiente_id) is True}
-                configuracao = configuracoes[ambiente_id]
-                intervalos = configuracao["intervalos"] if audio_habilitado[ambiente_id] and configuracao else {}
+                intervalos = modos_habilitados[ambiente_id]
                 ordem_modos = prioridades[ambiente_id].get("modos", {})
 
                 def saida_da_pessoa(pessoa):
@@ -716,37 +762,40 @@ def operar(parar, painel_config=None):
                         cameras[presentes[fala.pessoa]]["nome"], modo, fala.pessoa, fala.frase, sessao,
                     )
 
+                def reagendar(fala):
+                    previsto = datetime.now(timezone.utc) + timedelta(seconds=max(0, fala.quando - agora))
+                    reagendar_interacao(fala.registro, previsto.isoformat(timespec="milliseconds"))
+
                 def emitir_agendada(modo, fala):
                     destino = saida_da_pessoa(fala.pessoa)
                     if destino is None:
                         return False
-                    chave = (ambiente_id, modo)
-                    if chave in tarefas and not tarefas[chave].done():
-                        return False
                     prioridade = ordem_modos.get(modo, PRIORIDADE_MODO)
-                    if atendimento_ocupa(ambiente_id, prioridade):
+                    if atendimento_ocupa(ambiente_id):
                         return False
                     camera = cameras[presentes[fala.pessoa]]["nome"]
 
-                    def permitido(a=ambiente_id, pessoa=fala.pessoa):
-                        ultimo = presencas.vistas.get(pessoa)
-                        return (audio_habilitado.get(a, False) and sensores_ativos.get(a) is True
-                                and pessoa in visitas.ativas and ultimo is not None
-                                and cameras[ultimo[0]].get("ambiente_id") == a
-                                and not atendimento_ocupa(a, prioridade))
+                    def presenca_recente(a=ambiente_id, pessoa=fala.pessoa):
+                        return presencas.recente(pessoa, a, monotonic())
 
-                    tarefas[chave] = audio.enviar(
+                    def permitido(a=ambiente_id, pessoa=fala.pessoa):
+                        return (audio_habilitado.get(a, False) and sensores_ativos.get(a) is True
+                                and pessoa in visitas.ativas and presencas.recente(pessoa, a, monotonic())
+                                and modo in modos_habilitados.get(a, {})
+                                and not atendimento_ocupa(a))
+
+                    return audio.enviar(
                         destino, prioridade,
                         lambda sinal, a=ambiente_id: publicar_fala(
                             destino, nomes_ambientes[a], camera, modo, fala, publicar,
-                            Cancelamento(sinal, parar, permitido=permitido), permitido
+                            Cancelamento(sinal, parar, permitido=permitido), permitido, reproduzir, presenca_recente
                         ),
                     )
-                    return True
 
                 interacoes.emitir_se_previsto(ambiente_id, modos, presentes, agora,
                                               emitir_agendada, audio_disponivel, agendar,
-                                              intervalos=intervalos, prioridades=ordem_modos)
+                                              intervalos=intervalos, prioridades=ordem_modos, reagendar=reagendar,
+                                              presenca_recente=lambda pessoa: presencas.recente(pessoa, ambiente_id, agora))
             estado = {i: [i in com_video, sorted(deteccoes.get(i, ()), key=str.casefold),
                           ocupacao.get(c["ambiente_id"] if "ambiente_id" in c else None)]
                       for i, c in cameras.items()}

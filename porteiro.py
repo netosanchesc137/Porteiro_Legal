@@ -26,12 +26,13 @@ BANCO = Path(__file__).with_name("cadastros.sqlite3")
 LIMIAR_RECONHECIMENTO = 74.0
 QUADROS_PARA_CUMPRIMENTAR = 5
 SEGUNDOS_PARA_NOVA_VISITA = 10
+ATIVACAO_PADRAO_ENTRADA = 2.5
 
 SCRIPT_FALA = """
 $ErrorActionPreference = 'Stop'
 $texto = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
 $saida = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
-$bipe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+$sinal = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
 $voz = New-Object -ComObject SAPI.SpVoice
 if ($saida) {
     $dispositivos = $voz.GetAudioOutputs()
@@ -49,43 +50,48 @@ $portugues = $voz.GetVoices('Language=416')
 if ($portugues.Count -gt 0) {
     $voz.Voice = $portugues.Item(0)
 }
-if ($bipe) {
+if ($sinal) {
     $arquivo = New-Object -ComObject SAPI.SpFileStream
-    $arquivo.Open($bipe, 0, $false)
+    $arquivo.Open($sinal, 0, $false)
     [void]$voz.SpeakStream($arquivo)
     $arquivo.Close()
-} else {
+}
+if ($texto) {
     $voz.Rate = 2
     [void]$voz.Speak($texto, 16)
 }
 """
 
 
-def falar(texto, saida="", cancelar=None):
-    # Uma frase vazia representa o sinal sonoro na mesma saída do atendimento.
-    if not texto:
+def falar(texto, saida="", cancelar=None, ativacao_segundos=0):
+    # O WAV abre a mesma saída que a fala. Texto vazio continua sendo o bipe do atendimento.
+    if ativacao_segundos or not texto:
+        duracao, amplitude, frequencia = (ativacao_segundos, 160, 170) if texto else (.15, 6500, 880)
+        total = round(duracao * 16000)
         with tempfile.TemporaryDirectory() as pasta:
-            bipe = Path(pasta) / "bipe.wav"
-            with wave.open(str(bipe), "wb") as arquivo:
+            sinal = Path(pasta) / "sinal.wav"
+            with wave.open(str(sinal), "wb") as arquivo:
                 arquivo.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-                arquivo.writeframes(b"".join(struct.pack("<h", round(6500 * math.sin(i * math.tau * 880 / 16000)))
-                                             for i in range(2400)))
-            return _reproduzir(texto, saida, cancelar, str(bipe))
+                arquivo.writeframes(b"".join(struct.pack("<h", round(
+                    amplitude * min(1, i / 160, (total - i - 1) / 160) * math.sin(i * math.tau * frequencia / 16000)
+                )) for i in range(total)))
+            return _reproduzir(texto, saida, cancelar, str(sinal), duracao)
     return _reproduzir(texto, saida, cancelar)
 
 
-def _reproduzir(texto, saida, cancelar, bipe=""):
+def _reproduzir(texto, saida, cancelar, sinal="", duracao=0):
     # A frase segue pela entrada padrão como dados, preservando acentos e aspas.
-    frase = b"\n".join(base64.b64encode(valor.encode("utf-8")) for valor in (texto, saida, bipe)) + b"\n"
+    frase = b"\n".join(base64.b64encode(valor.encode("utf-8")) for valor in (texto, saida, sinal)) + b"\n"
+    tempo_limite = max(10, len(texto) / 8) + duracao
     try:
         comando = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT_FALA]
         if cancelar is None:
-            subprocess.run(comando, input=frase, capture_output=True, check=True, timeout=10,
+            subprocess.run(comando, input=frase, capture_output=True, check=True, timeout=tempo_limite,
                            creationflags=subprocess.CREATE_NO_WINDOW)
         else:
             with subprocess.Popen(comando, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as processo:
-                limite = monotonic() + 10
+                limite = monotonic() + tempo_limite
                 entrada = frase
                 while True:
                     if cancelar.is_set() or monotonic() >= limite:

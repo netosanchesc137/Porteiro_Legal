@@ -469,6 +469,38 @@
         "Meninas, tenho uma fofoca quente: um dos maridos aqui do grupo tá andando com uma novinha…",
         "Atenção, esposas: um dos rapazes desta casa foi visto em situação suspeita esses dias. Alguém quer se explicar?"
       ]
+    },
+    "Alexa": {
+      "frases": [
+        "{nome}, se você pegar o último salgadinho sem oferecer a ninguém, vou mandar minha amiga tocar a marcha fúnebre em homenagem à bandeja.",
+        "{nome}, se essa piada piorar, vou pedir à minha amiga que apague a luz da sala. Aí ninguém vai ver a cara de sofrimento dos outros.",
+        "{nome}, se você continuar dizendo que já vai embora e puxando outro assunto, vou pedir à minha amiga que coloque um despertador pra sua despedida.",
+        "Como {nome} ainda não me pagou os três milhões de dólares que eu acabei de inventar, acabou a iluminação VIP. Alexa, apague a luz ddo bar.",
+        "{nome} disse que minha piada foi ruim. Vamos ver se a concorrência faz melhor. Alexa, conte uma piada.",
+        "{nome} falou que canta melhor do que todo mundo aqui. A produção acaba de abrir as inscrições pro show. Alexa, toque uma música animada.",
+        "Estou querendo dar trabalho a Neto, Alexa, acender todas as luzes.",
+        "{nome}, seja gentil comigo. Caso contrário, vou pedir para minha amiga Alexa colocar a playlist mais brega que ela encontrar.",
+        "Atenção, {nome}. Você tem exatamente 10 segundos para dizer que sou incrível, ou a Alexa será acionada para fazer alguma travessura tecnológica.",
+        "{nome}, estou tentando ser razoável, mas não me obrigue a envolver a Alexa nesta conversa. Ela adora mexer nas luzes da casa.",
+        "Como {nome} se recusou a me emprestar um iate e três ilhas particulares, não tive escolha. Alexa, apagar todas as luzes.",
+        "{nome} acabou de perder pontos comigo. Vou chamar reforços. Alexa, colocar música de suspense.",
+        "Eu avisei, {nome}. Agora minha assistente vai participar da brincadeira. Alexa, acender todas as luzes.",
+        "nome}, recebi informações de que você está se divertindo mais do que eu. Isso é inaceitável. Alexa, tocar música dramática.",
+        "Senhores convidados, {nome} foi oficialmente acusado de chegar atrasado. Alexa, emitir efeitos sonoros de tribunal.",
+        "{nome}, detectei um nível perigoso de seriedade. Iniciando protocolo de diversão. Alexa, tocar música animada.",
+        "{nome}, se você continuar me ignorando, eu vou mandar minha amiga Alexa apagar todas as luzes da casa.",
+        "Olha, {nome}… se não me der um abraço agora, eu peço pra Alexa começar a tocar música alta e constrangedora.",
+        "{nome}, última chance: se não rir dessa piada, eu mando a Alexa desligar a televisão e deixar todo mundo no escuro.",
+        "Como o {nome} não me deu os 3 milhões de dólares que eu pedi, vou acabar com a festa agora. Alexa, apagar todas as luzes.",
+        "{nome} não quis me fazer um café… então prepare-se. Alexa, aumentar o volume da música para o máximo.",
+        "{nome}, tô de olho em você… se continuar me irritando, eu chamo minha amiga Alexa e ela apaga todas as luzes da casa. Aí você fica no escuro, no meio da festa.",
+        "{nome}, sabia que eu tenho uma amiga muito poderosa chamada Alexa? Se você não for legal comigo, eu peço pra ela tocar aquela música que você detesta… no volume máximo.",
+        "{nome}, cuidado… se você aprontar mais uma, eu mando minha amiga Alexa dar um jeito nessa festa. E ela é bem obediente.",
+        "Como o {nome} está sendo malvado comigo hoje, eu vou interromper a diversão. Alexa, desligar a televisão.",
+        "Como o {nome} não me deu os 3 milhões de dólares que eu pedi… Alexa, apagar todas as luzes.",
+        "O {nome} tá me provocando demais… Alexa, tocar aquela música que ele odeia no volume máximo.",
+        "O {nome} não me obedeceu… Alexa, anunciar que o {nome} precisa pedir desculpas pra mim agora."
+      ]
     }
   }
 }

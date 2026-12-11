@@ -12,12 +12,23 @@ FRASES_ENTRADA = {
     "repetir_nome": ("Novo pedido do nome", "{meio} seu nome novamente após o bipe."),
     "confirmar": ("Confirmação do nome", "Seu nome é {nome}? Se estiver correto, {acao} sim ou não."),
     "obrigado": ("Agradecimento", "Obrigado {nome}, vou avisar que você está aqui, aguarde."),
+    "sem_nome": ("Resposta na porta sem nome confirmado", "Vou avisar que você está aqui, aguarde."),
+    "aviso_nome": ("Aviso aos moradores com nome", "Atenção, {nome} está na porta aguardando."),
+    "aviso_sem_nome": ("Aviso aos moradores sem nome", "Atenção, há uma pessoa aguardando na porta."),
 }
 TEMPOS_ENTRADA = {
     "olhar": ("Espera para olhar", 5),
     "nome": ("Espera inicial pelo nome", 12),
     "confirmar": ("Espera por Sim ou Não", 10),
     "digitar": ("Tempo para enviar após tocar no campo", 45),
+    "apos_atendimento": ("Pausa antes dos outros modos", 3),
+}
+AJUDA_TEMPOS_ENTRADA = {
+    "olhar": "Espera após cada pedido para olhar. O pedido pode ser feito até três vezes.",
+    "nome": "Espera por tentativa, após o pedido e o bipe. Vale para falar o nome ou tocar no campo do Android.",
+    "confirmar": "Espera por tentativa, após cada pergunta de confirmação. Aceita voz ou os botões Sim e Não.",
+    "digitar": "Prazo único contado do primeiro toque no campo de nome até Enviar. Substitui a espera inicial. Cada tecla mantém o prazo original.",
+    "apos_atendimento": "Pausa única depois dos avisos aos moradores. Só depois dela os outros modos da entrada podem falar.",
 }
 TOTAL_FOTOS = 20
 
@@ -232,14 +243,15 @@ class AtendimentoEntrada:
                 nome = conhecido
                 self.dizer(self.frases["obrigado"].format(nome=nome), self.parar)
             else:
+                if not nome:
+                    self.dizer(self.frases["sem_nome"], self.parar)
                 try:
                     self.salvar(fotos, nome)
                 except Exception:
                     self.informar("Não foi possível salvar o cadastro pendente.")
             if not self.parar.is_set():
                 self.avisar(nome)
-                if nome:
-                    self.esperar(3, self.parar)
+                self.esperar(self.tempos["apos_atendimento"], self.parar)
         except Exception:
             self.informar("Não foi possível concluir o atendimento. Confira o áudio e o cadastro.")
         finally:

@@ -89,6 +89,8 @@ def preparar_banco():
             db.execute("ALTER TABLE momentos ADD COLUMN intervalo_segundos REAL")
         if "intervalos_json" not in {r["name"] for r in db.execute("PRAGMA table_info(momentos)")}:
             db.execute("ALTER TABLE momentos ADD COLUMN intervalos_json TEXT NOT NULL DEFAULT '{}'")
+        if "ativacao_segundos" not in {r["name"] for r in db.execute("PRAGMA table_info(dispositivos_audio)")}:
+            db.execute("ALTER TABLE dispositivos_audio ADD COLUMN ativacao_segundos REAL")
         colunas_perfil = {r["name"] for r in db.execute("PRAGMA table_info(momentos)")}
         for campo, padrao in (("dias_json", "[0,1,2,3,4,5,6]"), ("hora_inicio", "00:00"), ("hora_fim", "00:00")):
             if campo not in colunas_perfil:
@@ -99,6 +101,12 @@ def preparar_banco():
         if "perfil" not in colunas_ambiente:
             db.execute("ALTER TABLE ambientes ADD COLUMN perfil TEXT NOT NULL DEFAULT ''")
             db.execute("UPDATE ambientes SET perfil = ?", (momento_atual(db),))
+        if "perfis_json" not in colunas_ambiente:
+            db.execute("ALTER TABLE ambientes ADD COLUMN perfis_json TEXT NOT NULL DEFAULT '[]'")
+            db.executemany("UPDATE ambientes SET perfis_json=? WHERE id=?", [
+                (json.dumps([r["perfil"]], ensure_ascii=False), r["id"])
+                for r in db.execute("SELECT id, perfil FROM ambientes WHERE perfil <> ''")
+            ])
         if "prioridades_json" not in colunas_ambiente:
             db.execute("ALTER TABLE ambientes ADD COLUMN prioridades_json TEXT NOT NULL DEFAULT '{}'")
         if not db.execute("SELECT 1 FROM preferencias_desktop WHERE chave = 'momentos_iniciais'").fetchone():
@@ -135,6 +143,12 @@ def agendar_interacao(momento_utc, ambiente, camera, modo, pessoa, frase, sessao
         ).lastrowid
 
 
+def reagendar_interacao(interacao_id, momento_utc):
+    with banco_desktop() as db:
+        db.execute("UPDATE historico_interacoes SET momento_utc=? WHERE id=? AND estado='aguardando'",
+                   (momento_utc, interacao_id))
+
+
 def iniciar_interacao(interacao_id, momento_utc, camera, frase, pessoa=None):
     with banco_desktop() as db:
         return db.execute(
@@ -145,7 +159,7 @@ def iniciar_interacao(interacao_id, momento_utc, camera, frase, pessoa=None):
 
 
 def terminar_interacao(interacao_id, estado):
-    anterior = "aguardando" if estado == "cancelada" else "falando"
+    anterior = "aguardando" if estado in ("cancelada", "cancelada_sem_presenca") else "falando"
     with banco_desktop() as db:
         db.execute("UPDATE historico_interacoes SET estado=? WHERE id=? AND estado=?",
                    (estado, interacao_id, anterior))
@@ -198,7 +212,10 @@ def excluir_fotos_pessoa(db, nome, pendente, ids):
 
 
 def excluir_momento(db, nome):
-    db.execute("UPDATE ambientes SET perfil = '' WHERE perfil = ?", (nome,))
+    for ambiente in db.execute("SELECT id, perfis_json FROM ambientes").fetchall():
+        perfis = json.loads(ambiente["perfis_json"])
+        if nome in perfis:
+            salvar_perfis_ambiente(db, ambiente["id"], [perfil for perfil in perfis if perfil != nome])
     db.execute("DELETE FROM momentos WHERE nome = ?", (nome,))
     db.execute("DELETE FROM preferencias_desktop WHERE chave = 'momento' AND valor = ?", (nome,))
 
@@ -213,19 +230,27 @@ def listar_ambientes(db):
     """).fetchall()
 
 
+def salvar_perfis_ambiente(db, ambiente_id, perfis):
+    perfis = list(dict.fromkeys(perfis))
+    db.execute("UPDATE ambientes SET perfil=?, perfis_json=? WHERE id=?",
+               (perfis[0] if perfis else "", json.dumps(perfis, ensure_ascii=False), ambiente_id))
+
+
 def salvar_ambiente(db, ambiente_id, nome, microfone_id, alto_falante_id,
                     recebe_avisos, modulos, cameras, sensor_entidade="", perfil="", prioridades=None):
+    perfis = ([perfil] if perfil else []) if isinstance(perfil, str) else perfil
     dados = (nome, microfone_id, alto_falante_id, int(recebe_avisos),
-             json.dumps(modulos, ensure_ascii=False), sensor_entidade, perfil,
+             json.dumps(modulos, ensure_ascii=False), sensor_entidade,
              json.dumps(prioridades or {}, ensure_ascii=False))
     if ambiente_id is None:
         ambiente_id = db.execute(
-            "INSERT INTO ambientes (nome, microfone_id, alto_falante_id, recebe_avisos, modulos_json, sensor_entidade, perfil, prioridades_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", dados,
+            "INSERT INTO ambientes (nome, microfone_id, alto_falante_id, recebe_avisos, modulos_json, sensor_entidade, prioridades_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", dados,
         ).lastrowid
     else:
         db.execute("UPDATE ambientes SET nome=?, microfone_id=?, alto_falante_id=?, recebe_avisos=?, "
-                   "modulos_json=?, sensor_entidade=?, perfil=?, prioridades_json=? WHERE id=?", (*dados, ambiente_id))
+                   "modulos_json=?, sensor_entidade=?, prioridades_json=? WHERE id=?", (*dados, ambiente_id))
+    salvar_perfis_ambiente(db, ambiente_id, perfis)
     db.execute("UPDATE cameras SET ambiente_id = NULL WHERE ambiente_id = ?", (ambiente_id,))
     db.executemany("UPDATE cameras SET ambiente_id = ? WHERE id = ?",
                    [(ambiente_id, camera_id) for camera_id in cameras])

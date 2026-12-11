@@ -24,19 +24,19 @@ from tkinter import messagebox, simpledialog, ttk
 import cv2
 from PIL import Image, ImageTk
 
-from atendimento_entrada import FRASES_ENTRADA, TEMPOS_ENTRADA, validar_configuracao
+from atendimento_entrada import AJUDA_TEMPOS_ENTRADA, FRASES_ENTRADA, TEMPOS_ENTRADA, validar_configuracao
 
 from desktop_dados import (banco_desktop, excluir_ambiente, excluir_fotos_pessoa, excluir_momento,
                            excluir_pendente, excluir_pessoa, existe_tabela, fotos_pessoa,
-                           listar_ambientes, preparar_banco, salvar_ambiente,
+                           listar_ambientes, preparar_banco, salvar_ambiente, salvar_perfis_ambiente,
                            validar_pendente)
 from dispositivos import gravar_voz, microfones_windows, mover_onvif, saidas_windows
-from interacoes import (ARQUIVO, PRIORIDADE_ATENDIMENTO, PRIORIDADE_AVISO, PRIORIDADE_MODO,
+from interacoes import (ARQUIVO, PRIORIDADE_AVISO, PRIORIDADE_MODO,
                         atribuir_modulos, ler_modulos, ler_perfis)
 from operacao_cameras import FONTE_WINDOWS, SENSIBILIDADES, Captura, cameras_windows, fonte_camera, miniatura, operar
 from painel_local import CONFIGURACAO, ler_painel
 from usuarios_locais import autenticar, criar_conta, excluir_conta, listar_contas, preparar_usuarios
-from porteiro import falar, salvar_amostra
+from porteiro import ATIVACAO_PADRAO_ENTRADA, falar, salvar_amostra
 from sensores import consultar_sensor, entidade_valida
 from tema_gamer import (FUNDO, NEON, ROXO, TEXTO, TEXTO_SUAVE, VERDE, VERMELHO,
                          CINZA, aplicar_tema)
@@ -186,8 +186,10 @@ class Aplicativo:
         ttk.Label(frases, text="Use {nome} para o nome da pessoa, {meio} no pedido do nome e "
                                 "{acao} na confirmação. As opções de falar e digitar dependem do painel Android.",
                   wraplength=720).pack(anchor="w", pady=8)
-        campos_tempos = {chave: self.campo(tempos, f"{rotulo} (segundos)", config["tempos"][chave])
-                         for chave, (rotulo, _) in TEMPOS_ENTRADA.items()}
+        campos_tempos = {}
+        for chave, (rotulo, _) in TEMPOS_ENTRADA.items():
+            campos_tempos[chave] = self.campo(tempos, f"{rotulo} (segundos)", config["tempos"][chave])
+            ttk.Label(tempos, text=AJUDA_TEMPOS_ENTRADA[chave], wraplength=720).pack(anchor="w", pady=(3, 0))
 
         def salvar():
             try:
@@ -312,10 +314,13 @@ class Aplicativo:
     def colunas(self):
         painel = ttk.Frame(self.corpo)
         painel.pack(fill="both", expand=True)
+        painel.columnconfigure(1, weight=1)
+        painel.rowconfigure(0, weight=1)
         esquerda = ttk.Frame(painel, width=225)
-        esquerda.pack(side="left", fill="y", padx=(0, 22))
+        esquerda.grid(row=0, column=0, sticky="ns", padx=(0, 16))
+        esquerda.pack_propagate(False)
         direita = ttk.Frame(painel)
-        direita.pack(side="left", fill="both", expand=True)
+        direita.grid(row=0, column=1, sticky="nsew")
         return esquerda, direita
 
     def iniciar(self, argumentos):
@@ -746,6 +751,47 @@ class Aplicativo:
                           somente_leitura=bool(atual))
         nome = self.campo(form, "Nome para exibir nas câmeras", atual["nome"] if atual else "")
         dispositivo = self.campo(form, "Dispositivo do Windows", atual["dispositivo"] if atual else "")
+        ativacao_painel = ttk.Frame(form)
+        segundos_salvos = atual["ativacao_segundos"] if atual else None
+        ativacao = self.campo(ativacao_painel, "Ativação do alto-falante (segundos)",
+                             str(segundos_salvos) if segundos_salvos is not None else "")
+        ttk.Label(ativacao_painel, text="Use o menor tempo que permite ouvir o início da fala, por exemplo 2,5. "
+                  "Use 0 para desligar. Em branco, o Porteiro usa 2,5 segundos na entrada e 0 nas demais saídas.",
+                  wraplength=650).pack(anchor="w", pady=4)
+
+        def tempo_ativacao():
+            valor = ativacao.get().strip().replace(",", ".")
+            if not valor:
+                return None
+            try:
+                segundos = float(valor)
+            except ValueError:
+                segundos = -1
+            if not 0 <= segundos <= 10:
+                raise ValueError("Informe de 0 a 10 segundos para ativar o alto-falante.")
+            return segundos
+
+        def testar_saida():
+            try:
+                segundos = tempo_ativacao()
+            except ValueError as erro:
+                messagebox.showerror("Áudio", str(erro))
+                return
+            hardware = dispositivo.get().strip()
+            if not hardware:
+                messagebox.showinfo("Áudio", "Selecione um alto-falante do Windows.")
+                return
+            self.tarefa(lambda: falar("Olá, olhe para a câmera, por favor.", hardware,
+                                     ativacao_segundos=ATIVACAO_PADRAO_ENTRADA if segundos is None else segundos),
+                        lambda sucesso: messagebox.showinfo("Áudio", "Teste concluído." if sucesso else "A saída não reproduziu o teste."))
+
+        ttk.Button(ativacao_painel, text="Testar ativação e fala", command=testar_saida).pack(anchor="w", pady=4)
+
+        def mostrar_ativacao(*_):
+            if tipo.get() == "Alto-falante":
+                ativacao_painel.pack(fill="x", before=botoes)
+            else:
+                ativacao_painel.pack_forget()
 
         def procurar():
             obter = microfones_windows if tipo.get() == "Microfone" else saidas_windows
@@ -769,18 +815,22 @@ class Aplicativo:
                 messagebox.showerror("Áudio", "Informe o nome e selecione um dispositivo do Windows.")
                 return
             try:
+                segundos = tempo_ativacao() if chave == "alto_falante" else None
                 with banco_desktop() as db:
                     if atual:
-                        db.execute("UPDATE dispositivos_audio SET nome = ?, dispositivo = ? WHERE id = ?",
-                                   (alias, hardware, dispositivo_id))
+                        db.execute("UPDATE dispositivos_audio SET nome=?, dispositivo=?, ativacao_segundos=? WHERE id=?",
+                                   (alias, hardware, segundos, dispositivo_id))
                         db.execute(f"UPDATE cameras SET {chave} = ? WHERE {chave} = ?",
                                    (hardware, atual["dispositivo"]))
                         identificador = dispositivo_id
                     else:
                         identificador = db.execute(
-                            "INSERT INTO dispositivos_audio (nome, tipo, dispositivo) VALUES (?, ?, ?)",
-                            (alias, chave, hardware),
+                            "INSERT INTO dispositivos_audio (nome, tipo, dispositivo, ativacao_segundos) VALUES (?, ?, ?, ?)",
+                            (alias, chave, hardware, segundos),
                         ).lastrowid
+            except ValueError as erro:
+                messagebox.showerror("Áudio", str(erro))
+                return
             except sqlite3.IntegrityError:
                 messagebox.showerror("Áudio", "O nome ou o dispositivo já foi cadastrado neste tipo.")
                 return
@@ -805,6 +855,8 @@ class Aplicativo:
         ttk.Button(botoes, text="Salvar", command=salvar).pack(side="left", padx=6)
         ttk.Button(botoes, text="Excluir", command=excluir,
                    state="normal" if atual else "disabled").pack(side="left")
+        tipo.trace_add("write", mostrar_ativacao)
+        mostrar_ativacao()
 
     def testar_presenca(self, entidade):
         if not entidade_valida(entidade):
@@ -901,6 +953,13 @@ class Aplicativo:
             dispositivos = db.execute("SELECT id, nome, tipo FROM dispositivos_audio ORDER BY nome").fetchall()
             perfis = [r[0] for r in db.execute("SELECT nome FROM momentos ORDER BY nome")]
         atual = next((a for a in ambientes if a["id"] == ambiente_id), None)
+        perfis_ativos = json.loads(atual["perfis_json"]) if atual else []
+
+        def escolher_perfis(pai):
+            ttk.Label(pai, text="Perfis do ambiente").pack(anchor="w", pady=(8, 3))
+            ttk.Label(pai, text="Marque os perfis que podem funcionar neste ambiente. Cada perfil segue seus dias e horários.",
+                      wraplength=650).pack(anchor="w")
+            return self.lista(pai, perfis, perfis_ativos)
         if self.administrador:
             ttk.Button(lateral, text="Novo ambiente", command=self.ambientes).pack(fill="x")
         for ambiente in ambientes:
@@ -911,7 +970,7 @@ class Aplicativo:
             if not atual:
                 ttk.Label(form, text="Selecione um ambiente.").pack(anchor="w")
                 return
-            perfil = self.campo(form, "Perfil do ambiente", atual["perfil"], ["", *perfis])
+            perfis_marcados = escolher_perfis(form)
             recebe = tk.BooleanVar(value=bool(atual["recebe_avisos"]))
             ttk.Checkbutton(form, text="Receber avisos da entrada neste alto-falante", variable=recebe).pack(
                 anchor="w", pady=8)
@@ -925,8 +984,9 @@ class Aplicativo:
                     if recebe.get() and ambiente["alto_falante_id"] is None:
                         messagebox.showerror("Ambientes", "Peça ao administrador para vincular um alto-falante.")
                         return
-                    db.execute("UPDATE ambientes SET perfil=?, recebe_avisos=? WHERE id=?",
-                               (perfil.get(), int(recebe.get()), ambiente_id))
+                    salvar_perfis_ambiente(db, ambiente_id, perfis_marcados())
+                    db.execute("UPDATE ambientes SET recebe_avisos=? WHERE id=?",
+                               (int(recebe.get()), ambiente_id))
                 self.ambientes(ambiente_id)
 
             ttk.Button(form, text="Salvar", command=salvar_preferencias).pack(anchor="w")
@@ -944,10 +1004,7 @@ class Aplicativo:
         ttk.Button(configuracao, text="Editar modos e prioridades",
                    command=lambda: abas.select(modos_painel)).pack(anchor="w")
         nome = self.campo(configuracao, "Nome do ambiente", atual["nome"] if atual else "")
-        perfil = self.campo(configuracao, "Perfil do ambiente", atual["perfil"] if atual else "",
-                           ["", *perfis])
-        ttk.Label(configuracao, text="O perfil define quais modos podem falar, seus intervalos e os horários de áudio.",
-                  wraplength=650).pack(anchor="w", pady=(4, 0))
+        perfis_marcados = escolher_perfis(configuracao)
 
         def dispositivo(rotulo, tipo):
             opcoes = {"Sem vínculo": None}
@@ -990,8 +1047,8 @@ class Aplicativo:
         _, catalogo = ler_modulos()
         marcados = set(json.loads(atual["modulos_json"])) if atual else set()
         prioridades = json.loads(atual["prioridades_json"]) if atual else {}
-        ttk.Label(modos_painel, text="Marque os modos do ambiente e ajuste as prioridades de 0 a 100. "
-                                   "O maior número fala primeiro.",
+        ttk.Label(modos_painel, text="Marque os modos e ajuste as prioridades de 0 a 100. "
+                                   "Na entrada, os modos aguardam todo o atendimento.",
                   wraplength=650).pack(anchor="w", pady=(0, 8))
         canvas = tk.Canvas(modos_painel, bg=FUNDO, highlightthickness=0)
         barra = ttk.Scrollbar(modos_painel, orient="vertical", command=canvas.yview)
@@ -1014,7 +1071,6 @@ class Aplicativo:
             widget.bind("<MouseWheel>", rolar)
         campos_prioridade = {}
         for linha, (chave, texto, padrao) in enumerate((
-            ("atendimento", "Atendimento na entrada", PRIORIDADE_ATENDIMENTO),
             ("aviso", "Aviso de visitante na porta", PRIORIDADE_AVISO),
         ), 1):
             ttk.Label(grade, text=texto).grid(row=linha, column=0, sticky="w")
@@ -1061,7 +1117,7 @@ class Aplicativo:
                 with banco_desktop() as db:
                     novo = salvar_ambiente(db, ambiente_id, nome.get().strip(), microfone(), alto(),
                                            recebe.get(), modos_ativos, [c["id"] for c in selecionadas], entidade,
-                                           perfil.get(), valores)
+                                           perfis_marcados(), valores)
             except sqlite3.IntegrityError:
                 messagebox.showerror("Ambientes", "Já existe um ambiente com esse nome.")
                 return
@@ -1352,6 +1408,8 @@ class Aplicativo:
         if not self.administrador and not atual:
             ttk.Label(form, text="Selecione um perfil.").pack(anchor="w")
             return
+        acoes = ttk.Frame(form)
+        acoes.pack(side="bottom", fill="x", pady=(6, 0))
         nome = self.campo(form, "Nome do perfil", selecionado, somente_leitura=bool(selecionado))
         descricao = self.campo(form, "Descrição", atual["descricao"] if atual else "",
                                somente_leitura=not self.administrador)
@@ -1362,17 +1420,17 @@ class Aplicativo:
         for coluna, (rotulo, campo) in enumerate((("Início", inicio), ("Fim", fim))):
             ttk.Label(horario, text=rotulo).grid(row=0, column=coluna * 2, sticky="w")
             ttk.Entry(horario, textvariable=campo, width=7).grid(row=0, column=coluna * 2 + 1, padx=(4, 12))
-        ttk.Label(horario, text="HH:MM · horários iguais: dia inteiro").grid(row=0, column=4, columnspan=3, sticky="w")
+        ttk.Label(horario, text="HH:MM · horários iguais: dia inteiro").grid(row=1, column=0, columnspan=7, sticky="w")
         dias_salvos = set(json.loads(atual["dias_json"])) if atual else set(range(7))
         audivel = tk.BooleanVar(value=not atual or bool(atual["audivel"]))
         dias = []
         for dia, rotulo in enumerate(("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")):
             marcado = tk.BooleanVar(value=dia in dias_salvos)
-            ttk.Checkbutton(horario, text=rotulo, variable=marcado).grid(row=1, column=dia, sticky="w", padx=3)
+            ttk.Checkbutton(horario, text=rotulo, variable=marcado).grid(row=2, column=dia, sticky="w", padx=3)
             dias.append(marcado)
         ttk.Checkbutton(horario, text="Permitir áudio", variable=audivel,
                         state="normal" if self.administrador else "disabled").grid(
-            row=2, column=0, columnspan=7, sticky="w", pady=(4, 0))
+            row=3, column=0, columnspan=7, sticky="w", pady=(4, 0))
         intervalo_padrao, catalogo = ler_modulos()
         segundos_atuais = atual["intervalo_segundos"] if atual and atual["intervalo_segundos"] is not None else intervalo_padrao
         ativos = set(json.loads(atual["modulos_json"])) if atual else set()
@@ -1380,7 +1438,7 @@ class Aplicativo:
         ttk.Label(form, text="Modos e intervalos deste perfil").pack(anchor="w", pady=(12, 0))
         area = ttk.Frame(form)
         area.pack(fill="both", expand=True, pady=8)
-        canvas = tk.Canvas(area, bg=FUNDO, highlightthickness=0)
+        canvas = tk.Canvas(area, bg=FUNDO, highlightthickness=0, width=1, height=1)
         barras = ttk.Scrollbar(area, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=barras.set)
         barras.pack(side="right", fill="y")
@@ -1391,14 +1449,14 @@ class Aplicativo:
         canvas.bind("<Configure>", lambda e: canvas.itemconfigure(janela_grade, width=e.width))
         grade.columnconfigure(0, weight=1)
         ttk.Label(grade, text="Modo").grid(row=0, column=0, sticky="w")
-        ttk.Label(grade, text="Intervalo (minutos)").grid(row=0, column=1, sticky="w", padx=8)
+        ttk.Label(grade, text="Intervalo (minutos)").grid(row=0, column=1, sticky="e", padx=8)
         campos = {}
         for linha, modo in enumerate(catalogo, 1):
             marcado = tk.BooleanVar(value=modo in ativos)
             minutos = tk.StringVar(value=f"{definidos.get(modo, segundos_atuais) / 60:.12g}".replace(".", ","))
             ttk.Checkbutton(grade, text=modo, variable=marcado).grid(row=linha, column=0, sticky="w", pady=3)
-            entrada = ttk.Entry(grade, textvariable=minutos, width=14)
-            entrada.grid(row=linha, column=1, sticky="w", padx=8, pady=3)
+            entrada = ttk.Entry(grade, textvariable=minutos, width=10)
+            entrada.grid(row=linha, column=1, sticky="e", padx=8, pady=3)
             entrada.configure(state="normal" if self.administrador and marcado.get() else "disabled")
             if self.administrador:
                 marcado.trace_add("write", lambda *_, e=entrada, var=marcado:
@@ -1452,8 +1510,6 @@ class Aplicativo:
                 with banco_desktop() as db:
                     excluir_momento(db, selecionado)
                 self.perfis()
-        acoes = ttk.Frame(form)
-        acoes.pack(anchor="w", pady=10)
         ttk.Button(acoes, text="Salvar", command=salvar).pack(side="left")
         if atual and self.administrador:
             ttk.Button(acoes, text="Excluir", command=excluir).pack(side="left", padx=8)
@@ -1546,6 +1602,7 @@ class Aplicativo:
             inicio = (momento.strftime("%d/%m/%Y"), momento.strftime("%H:%M:%S"), evento["ambiente"])
         estado = () if ao_vivo else ({"aguardando": "Aguardando", "falando": "Falando", "falada": "Falada",
                                      "falhou": "Falha no áudio", "cancelada": "Cancelada",
+                                     "cancelada_sem_presenca": "Cancelada por falta de presença",
                                      "interrompida": "Interrompida"}.get(evento["estado"], ""),)
         return (*inicio, evento.get("camera", ""), evento.get("modo", ""), evento.get("pessoa", ""), *estado,
                 evento.get("frase", ""))
@@ -1562,7 +1619,7 @@ class Aplicativo:
         if ao_vivo:
             tabela.heading("#0", text="Ambiente")
             tabela.column("#0", width=145, stretch=False)
-        larguras = (72, 210, 115, 110, 115, 305) if ao_vivo else (85, 75, 105, 110, 115, 115, 100, 310)
+        larguras = (72, 210, 115, 110, 115, 305) if ao_vivo else (85, 75, 105, 110, 115, 115, 230, 310)
         for coluna, rotulo, largura in zip(campos, rotulos, larguras):
             tabela.heading(coluna, text=rotulo)
             tabela.column(coluna, width=largura, stretch=coluna in ("frase", "estado"))
@@ -1625,6 +1682,7 @@ class Aplicativo:
         falas = self.tabela_interacoes(interacoes)
         for estado, cor in (("aguardando", VERDE), ("falando", VERDE),
                             ("falada", TEXTO), ("cancelada", TEXTO_SUAVE), ("interrompida", TEXTO_SUAVE),
+                            ("cancelada_sem_presenca", TEXTO_SUAVE),
                             ("falhou", VERMELHO)):
             falas.tag_configure(estado, foreground=cor)
         registros_exibidos = None
