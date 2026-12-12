@@ -76,7 +76,7 @@ class Aplicativo:
         self.estado_operacao = tk.StringVar(value="Parado")
         raiz.title("Porteiro Inteligente")
         raiz.geometry("1020x700")
-        raiz.minsize(790, 590)
+        raiz.minsize(640, 460)
         raiz.state("zoomed")
         raiz.configure(bg=FUNDO)
         raiz.iconbitmap(default=str(PASTA / "porteiro.ico"))
@@ -115,11 +115,24 @@ class Aplicativo:
             filho.destroy()
         ttk.Label(self.corpo, text=titulo, style="Titulo.TLabel").pack(anchor="w", pady=(0, 18))
         atalhos = ttk.Frame(self.corpo)
-        atalhos.pack(side="bottom", anchor="w", pady=(10, 0))
-        for indice, (texto, abrir) in enumerate(self.atalhos):
-            linha, coluna = divmod(indice, 6)
-            ttk.Button(atalhos, text=texto, command=abrir).grid(
-                row=linha, column=coluna, sticky="ew", padx=(0, 5), pady=(0, 4))
+        atalhos.pack(side="bottom", fill="x", pady=(6, 0))
+        atalhos.columnconfigure(0, weight=1)
+        botoes = [ttk.Button(atalhos, text=texto, command=abrir) for texto, abrir in self.atalhos]
+        largura_botao = max(botao.winfo_reqwidth() + 5 for botao in botoes)
+        colunas_atuais = 0
+
+        def organizar(largura):
+            nonlocal colunas_atuais
+            colunas = max(1, min(6, largura // largura_botao))
+            if colunas == colunas_atuais:
+                return
+            colunas_atuais = colunas
+            for indice, botao in enumerate(botoes):
+                linha, coluna = divmod(indice, colunas)
+                botao.grid(row=linha, column=coluna, sticky="w", padx=(0, 5), pady=(0, 3))
+
+        organizar(max(640, self.raiz.winfo_width()) - 52)
+        atalhos.bind("<Configure>", lambda evento: organizar(evento.width))
 
     def contas(self):
         if not self.administrador:
@@ -322,6 +335,18 @@ class Aplicativo:
         direita = ttk.Frame(painel)
         direita.grid(row=0, column=1, sticky="nsew")
         return esquerda, direita
+
+    def painel_rolavel(self, pai):
+        canvas = tk.Canvas(pai, bg=FUNDO, highlightthickness=0, width=1, height=1)
+        barra = ttk.Scrollbar(pai, orient="vertical", command=canvas.yview)
+        barra.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        canvas.configure(yscrollcommand=barra.set)
+        conteudo = ttk.Frame(canvas, padding=10)
+        janela = canvas.create_window(0, 0, window=conteudo, anchor="nw")
+        conteudo.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda evento: canvas.itemconfigure(janela, width=evento.width))
+        return conteudo
 
     def iniciar(self, argumentos):
         if self.servico_ativo() or (self.processo and self.processo.poll() is None):
@@ -1150,11 +1175,16 @@ class Aplicativo:
         for registro in cameras:
             ttk.Button(lateral, text=registro["nome"],
                        command=lambda r=registro: self.cameras(r["id"])).pack(fill="x", pady=(5, 0))
+        acoes = ttk.Frame(form)
+        acoes.pack(side="bottom", fill="x", pady=(6, 0))
         abas = ttk.Notebook(form)
         abas.pack(fill="both", expand=True)
-        video, audio, motores = (ttk.Frame(abas, padding=10) for _ in range(3))
-        for aba, titulo in ((video, "Vídeo"), (audio, "Áudio"), (motores, "Motores ONVIF")):
+        paineis = []
+        for titulo in ("Vídeo", "Áudio", "Motores ONVIF"):
+            aba = ttk.Frame(abas)
             abas.add(aba, text=titulo)
+            paineis.append(self.painel_rolavel(aba))
+        video, audio, motores = paineis
         nome = self.campo(video, "Nome", atual["nome"] if atual else "")
         fonte_salva = atual["fonte"] if atual else "0"
         fontes_usb = {"Câmera do Windows cadastrada": fonte_salva} if fonte_salva.startswith(FONTE_WINDOWS) else {}
@@ -1203,7 +1233,7 @@ class Aplicativo:
 
         for opcao, marcada in caixas_sensibilidade.items():
             ttk.Checkbutton(opcoes_sensibilidade, text=opcao, variable=marcada,
-                            command=lambda opcao=opcao: marcar_sensibilidade(opcao)).pack(side="left", padx=(0, 16))
+                            command=lambda opcao=opcao: marcar_sensibilidade(opcao)).pack(anchor="w")
         area_previa = ttk.Frame(video)
         area_previa.pack(fill="both", expand=True, pady=8)
         imagem = ttk.Label(area_previa, text="Prévia da câmera", anchor="center")
@@ -1332,7 +1362,7 @@ class Aplicativo:
             quadro = previa.quadro
             if quadro is not None:
                 rgb = Image.fromarray(cv2.cvtColor(quadro, cv2.COLOR_BGR2RGB))
-                rgb.thumbnail((480, 280))
+                rgb.thumbnail((max(1, min(480, area_previa.winfo_width() - direcoes.winfo_width() - 10)), 280))
                 imagem.foto = ImageTk.PhotoImage(rgb)
                 imagem.configure(image=imagem.foto, text="")
             self.raiz.after(45, atualizar, previa)
@@ -1387,9 +1417,7 @@ class Aplicativo:
                     db.execute("DELETE FROM cameras WHERE id = ?", (camera_id,))
                 self.cameras()
 
-        acoes = ttk.Frame(form)
-        acoes.pack(anchor="w")
-        ttk.Button(video, text="Testar vídeo", command=testar).pack(anchor="w")
+        ttk.Button(acoes, text="Testar vídeo", command=testar).pack(side="left", padx=(0, 8))
         ttk.Button(acoes, text="Salvar", command=salvar).pack(side="left")
         if atual:
             ttk.Button(acoes, text="Excluir", command=excluir).pack(side="left", padx=8)
@@ -1546,9 +1574,14 @@ class Aplicativo:
                   wraplength=650).pack(anchor="w", pady=(0, 8))
         acoes = ttk.Frame(form)
         acoes.pack(side="bottom", anchor="w", pady=(6, 0))
-        editor = tk.Text(form, height=12, wrap="word", font=("Segoe UI", 11))
+        area_editor = ttk.Frame(form)
+        area_editor.pack(fill="both", expand=True)
+        editor = tk.Text(area_editor, width=1, height=4, wrap="word", font=("Segoe UI", 11))
+        barra_editor = ttk.Scrollbar(area_editor, orient="vertical", command=editor.yview)
+        editor.configure(yscrollcommand=barra_editor.set)
+        barra_editor.pack(side="right", fill="y")
         editor.insert("1.0", "\n".join(frases_por_modo.get(selecionado, [])))
-        editor.pack(fill="both", expand=True)
+        editor.pack(side="left", fill="both", expand=True)
 
         def salvar():
             chave = nome.get().strip()
