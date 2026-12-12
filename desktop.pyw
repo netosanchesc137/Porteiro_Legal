@@ -615,6 +615,9 @@ class Aplicativo:
             return
         self.tela("Cadastro de pessoas")
         lateral, form = self.colunas()
+        botoes = ttk.Frame(form)
+        botoes.pack(side="bottom", fill="x", pady=(6, 0))
+        form = self.painel_rolavel(form)
         with banco_desktop() as db:
             nomes = {linha[0] for linha in db.execute("SELECT nome FROM detalhes_pessoa")}
             if existe_tabela(db, "amostras"):
@@ -644,7 +647,7 @@ class Aplicativo:
         relacao = self.campo(form, "Relação com os moradores", pessoa["relacao"] if pessoa else "",
                             ("Morador", "Parente", "Amigo", "Outro"))
         ttk.Label(form, text="Observações").pack(anchor="w", pady=(8, 3))
-        observacoes = tk.Text(form, height=3, wrap="word", font=("Segoe UI", 10))
+        observacoes = tk.Text(form, width=1, height=3, wrap="word", font=("Segoe UI", 10))
         observacoes.insert("1.0", pessoa["observacoes"] if pessoa else "")
         observacoes.pack(fill="x")
         contador_fotos = tk.StringVar(value=f"Amostras faciais: {total}")
@@ -730,9 +733,6 @@ class Aplicativo:
                     excluir_pessoa(db, selecionada)
                 self.pessoas()
 
-        botoes = ttk.Frame(form)
-        botoes.pack(anchor="w", pady=12)
-
         def atualizar_total(quantidade):
             if form.winfo_exists():
                 contador_fotos.set(f"Amostras faciais: {quantidade}")
@@ -742,18 +742,20 @@ class Aplicativo:
             ver_botao = ttk.Button(botoes, text="Ver rostos", command=lambda: self.ver_fotos(
                 "Amostras para revisão", "", pendente, atualizar_total),
                 state="normal" if total else "disabled")
-            ver_botao.pack(side="left")
-            ttk.Button(botoes, text="Validar e salvar", command=lambda: self.pessoas(n) if (n := salvar()) else None).pack(side="left")
-            ttk.Button(botoes, text="Excluir", command=excluir).pack(side="left", padx=6)
+            ver_botao.grid(row=0, column=0, sticky="w", padx=(0, 6))
+            ttk.Button(botoes, text="Validar e salvar", command=lambda: self.pessoas(n) if (n := salvar()) else None).grid(
+                row=0, column=1, sticky="w")
+            ttk.Button(botoes, text="Excluir", command=excluir).grid(row=1, column=0, sticky="w", pady=(3, 0))
             return
-        ttk.Button(botoes, text="Capturar rosto", command=capturar).pack(side="left", padx=6)
-        ttk.Button(botoes, text="Salvar", command=lambda: self.pessoas(n) if (n := salvar()) else None).pack(side="left")
+        ttk.Button(botoes, text="Capturar rosto", command=capturar).grid(row=0, column=0, sticky="w", padx=(0, 6))
+        ttk.Button(botoes, text="Salvar", command=lambda: self.pessoas(n) if (n := salvar()) else None).grid(
+            row=0, column=1, sticky="w")
         if selecionada:
             ver_botao = ttk.Button(botoes, text="Ver fotos", command=lambda: self.ver_fotos(
                 f"Fotos de {selecionada}", selecionada, atualizada=atualizar_total),
                 state="normal" if total else "disabled")
-            ver_botao.pack(side="left", padx=6)
-            ttk.Button(botoes, text="Excluir", command=excluir).pack(side="left", padx=6)
+            ver_botao.grid(row=1, column=0, sticky="w", pady=(3, 0))
+            ttk.Button(botoes, text="Excluir", command=excluir).grid(row=1, column=1, sticky="w", pady=(3, 0))
 
     def audio(self, dispositivo_id=None):
         if not self.administrador:
@@ -902,6 +904,16 @@ class Aplicativo:
             ttk.Button(self.corpo, text="Atualizar", command=self.sensores).pack(anchor="w", pady=8)
             return
         lateral, form = self.colunas()
+        acoes = ttk.Frame(form)
+        acoes.pack(side="bottom", fill="x", pady=(6, 0))
+        abas = ttk.Notebook(form)
+        abas.pack(fill="both", expand=True)
+        cadastro = ttk.Frame(abas)
+        instrucoes = ttk.Frame(abas)
+        abas.add(cadastro, text="Configuração")
+        abas.add(instrucoes, text="Como configurar e testar")
+        form = self.painel_rolavel(cadastro)
+        ajuda = self.painel_rolavel(instrucoes)
         ttk.Button(lateral, text="Atualizar lista", command=self.sensores).pack(fill="x")
         for identificador, config in cadastrados.items():
             rotulo = config.get("nome") or dispositivos.get(identificador, {}).get("name") or identificador
@@ -919,8 +931,6 @@ class Aplicativo:
         dp = self.campo(form, "DP de presença (número do ponto de dados que informa a ocupação, ex. 1)")
         positivos = self.campo(form, "Valores de presença (estados de ambiente ocupado, ex. presence, move)")
         negativos = self.campo(form, "Valores de ausência (estados de ambiente vazio, ex. none)")
-        acoes = ttk.Frame(form)
-        acoes.pack(anchor="w", pady=10)
 
         def carregar(*_):
             identificador = rotulos.get(escolha.get(), "")
@@ -951,8 +961,6 @@ class Aplicativo:
         testar_botao = ttk.Button(acoes, text="Testar sensor salvo",
                                   command=lambda: self.testar_presenca(f"tuya.{rotulos[escolha.get()]}"))
         testar_botao.pack(side="left", padx=8)
-        ajuda = ttk.LabelFrame(form, text="Como configurar e testar", padding=10)
-        ajuda.pack(fill="x", pady=(4, 0))
         for instrucao in (
             "1. Selecione o dispositivo Zigbee e confira os valores sugeridos. O DP é um número. "
             "Use o ponto que informa a ocupação do ambiente. Nos radares da Entrada e da Sala, ele é o DP 1.",
@@ -965,7 +973,10 @@ class Aplicativo:
             "4. Quando os dois testes derem certo, selecione o sensor em Ambientes e salve. "
             "Se o Porteiro estiver em operação, use Stop e Play para aplicar o vínculo.",
         ):
-            ttk.Label(ajuda, text=instrucao, wraplength=710, justify="left").pack(anchor="w", pady=2)
+            texto = ttk.Label(ajuda, text=instrucao, wraplength=300, justify="left")
+            texto.pack(fill="x", pady=4)
+            texto.bind("<Configure>", lambda evento, label=texto:
+                       label.configure(wraplength=max(1, evento.width)))
         escolha.trace_add("write", carregar)
         carregar()
 
@@ -1020,10 +1031,11 @@ class Aplicativo:
         botoes.pack(side="bottom", fill="x", pady=(8, 0))
         abas = ttk.Notebook(form)
         abas.pack(fill="both", expand=True)
-        configuracao = ttk.Frame(abas, padding=12)
+        aba_configuracao = ttk.Frame(abas)
         modos_painel = ttk.Frame(abas, padding=12)
-        abas.add(configuracao, text="Configuração")
+        abas.add(aba_configuracao, text="Configuração")
         abas.add(modos_painel, text="Modos e prioridades")
+        configuracao = self.painel_rolavel(aba_configuracao)
         if editar_modos:
             abas.select(modos_painel)
         ttk.Button(configuracao, text="Editar modos e prioridades",
