@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import unicodedata
 from contextlib import closing, contextmanager
 
 from interacoes import ler_modulos
@@ -184,6 +185,24 @@ def existe_tabela(db, nome):
     return db.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (nome,)
     ).fetchone() is not None
+
+
+def procurar_pessoa_cadastrada(nome):
+    def comparar(valor):
+        sem_acentos = "".join(c for c in unicodedata.normalize("NFD", valor.casefold())
+                              if not unicodedata.combining(c))
+        return " ".join(sem_acentos.split())
+
+    procurado = comparar(nome)
+    if not procurado:
+        return None
+    with banco_desktop() as db:
+        pessoas = list(db.execute("SELECT nome, apelido FROM detalhes_pessoa"))
+        if existe_tabela(db, "amostras"):
+            pessoas.extend(db.execute("SELECT DISTINCT nome, NULL FROM amostras"))
+    correspondencias = {cadastrado for cadastrado, apelido in pessoas
+                        if any(comparar(valor) == procurado for valor in (cadastrado, apelido) if valor)}
+    return next(iter(correspondencias)) if len(correspondencias) == 1 else None
 
 
 def excluir_pessoa(db, nome):

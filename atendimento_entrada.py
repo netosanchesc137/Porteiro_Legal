@@ -56,7 +56,7 @@ def validar_configuracao(config):
 
 class AtendimentoEntrada:
     def __init__(self, executor, falar, ouvir, salvar, avisar, informar, parar, painel=False,
-                 config=None, capturar=True):
+                 config=None, capturar=True, procurar_pessoa=None):
         self.executor = executor
         self.falar, self.ouvir, self.salvar = falar, ouvir, salvar
         self.avisar, self.informar, self.parar = avisar, informar, parar
@@ -64,6 +64,7 @@ class AtendimentoEntrada:
         config = validar_configuracao(config or {})
         self.frases, self.tempos = config["frases"], config["tempos"]
         self.capturar = capturar
+        self.procurar_pessoa = procurar_pessoa
         self.condicao = Condition()
         self.futuro = None
         self.proximo = 0
@@ -229,9 +230,11 @@ class AtendimentoEntrada:
             if self.rosto and not cancelar.is_set():
                 self.esperar(3, cancelar)
             nome = self.perguntar_nome(cancelar) if self.rosto and not cancelar.is_set() else ""
-            if nome and not cancelar.is_set():
+            pelo_nome = self.procurar_pessoa(nome) if nome and self.procurar_pessoa and not cancelar.is_set() else None
+            if nome and not pelo_nome and not cancelar.is_set():
                 self.dizer(self.frases["obrigado"].format(nome=nome), cancelar)
-            if self.capturar and self.rosto and not cancelar.is_set() and len(self.amostras) < TOTAL_FOTOS:
+            if (self.capturar and self.rosto and not pelo_nome
+                    and not cancelar.is_set() and len(self.amostras) < TOTAL_FOTOS):
                 self.informar("Capturando fotos. Mantenha o rosto na câmera.")
                 self.esperar(7, cancelar, lambda: len(self.amostras) >= TOTAL_FOTOS)
             if self.parar.is_set():
@@ -239,8 +242,10 @@ class AtendimentoEntrada:
             with self.condicao:
                 conhecido = self.nome
                 fotos = tuple(self.amostras)
-            if conhecido:
-                nome = conhecido
+            if conhecido or pelo_nome:
+                nome = conhecido or pelo_nome
+                if not conhecido:
+                    self.informar(f"Cadastro localizado pelo nome informado: {nome}")
                 self.dizer(self.frases["obrigado"].format(nome=nome), self.parar)
             else:
                 if not nome:

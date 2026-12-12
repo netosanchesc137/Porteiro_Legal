@@ -18,7 +18,7 @@ from atendimento_entrada import AtendimentoEntrada
 from audio_prioritario import AudioPrioritario, Cancelamento
 from desktop_dados import (agendar_interacao, banco_desktop,
                            encerrar_fila, existe_tabela, iniciar_interacao,
-                           listar_ambientes, reagendar_interacao, registrar_pendente, terminar_interacao,
+                           listar_ambientes, procurar_pessoa_cadastrada, reagendar_interacao, registrar_pendente, terminar_interacao,
                            ultima_interacao)
 from dispositivos import gravar_voz, transcrever_confirmacao, transcrever_nome
 from interacoes import (Interacoes, PRIORIDADE_ATENDIMENTO, PRIORIDADE_AVISO, PRIORIDADE_MODO,
@@ -576,7 +576,7 @@ def operar(parar, painel_config=None):
                                lambda fotos, nome, i=i: salvar(i, fotos, nome),
                                lambda nome, i=i: avisar(i, nome),
                                lambda mensagem, i=i: informar(i, mensagem), parar, i == camera_painel,
-                               config_atendimento, bool(c.get("cadastro_automatico")))
+                               config_atendimento, bool(c.get("cadastro_automatico")), procurar_pessoa_cadastrada)
         for i, c in entradas.items()
     }
     painel = None

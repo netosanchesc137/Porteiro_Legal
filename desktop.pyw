@@ -230,9 +230,9 @@ class Aplicativo:
         self.tela("Telas Android")
         with banco_desktop() as db:
             cameras = db.execute("SELECT id, nome FROM cameras WHERE funcao = 'Entrada' ORDER BY nome").fetchall()
-        quadro = ttk.Frame(self.corpo, padding=20)
-        quadro.pack(fill="both", expand=True)
-        ttk.Label(quadro, text="Conecte o Android à mesma rede do PC. Use o IPv4 do PC mostrado por ipconfig.").pack(anchor="w")
+        area = ttk.Frame(self.corpo)
+        area.pack(fill="both", expand=True)
+        quadro = self.painel_rolavel(area)
         try:
             atual = ler_painel() or {}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -242,7 +242,8 @@ class Aplicativo:
         camera = self.campo(quadro, "Câmera da entrada", selecionada, list(opcoes), somente_leitura=True)
         ip = self.campo(quadro, "IPv4 do PC na rede local", atual.get("ip", ""))
         link = tk.StringVar()
-        ttk.Entry(quadro, textvariable=link, state="readonly").pack(fill="x", pady=10)
+        ttk.Label(quadro, text="Link para abrir no celular (gerado pelo Porteiro)").pack(anchor="w", pady=(8, 3))
+        ttk.Entry(quadro, textvariable=link, state="readonly").pack(fill="x")
         aviso = tk.StringVar()
         ttk.Label(quadro, textvariable=aviso).pack(anchor="w")
 
@@ -286,12 +287,29 @@ class Aplicativo:
             if link.get():
                 self.raiz.clipboard_clear()
                 self.raiz.clipboard_append(link.get())
+                aviso.set("Link completo copiado.")
 
         botoes = ttk.Frame(quadro)
         botoes.pack(anchor="w", pady=10)
         ttk.Button(botoes, text="Ativar painel", command=ativar).pack(side="left")
         ttk.Button(botoes, text="Copiar link", command=copiar).pack(side="left", padx=8)
         ttk.Button(botoes, text="Desativar painel", command=desativar).pack(side="left")
+        instrucoes = ttk.LabelFrame(quadro, text="Como abrir no Android", padding=10)
+        instrucoes.pack(fill="x")
+        for instrucao in (
+            "1. Conecte o celular e o PC à mesma rede local. No PC que roda o Porteiro, "
+            "execute ipconfig no PowerShell e informe o IPv4 do adaptador ligado a essa rede.",
+            "2. Selecione a câmera da entrada e clique em Ativar painel. O Porteiro preenche o link com "
+            "o IPv4 deste PC, a porta 8765 e uma chave de acesso depois de #.",
+            "3. Em Início, clique em Play. Se o Porteiro já estiver rodando, clique em Stop, espere "
+            "o status Parado e clique em Play novamente.",
+            "4. Use Copiar link e abra o endereço completo no Chrome do Android, incluindo o # e a chave. "
+            "Mantenha o link em privado. A imagem aparece quando o sensor da entrada detecta presença.",
+        ):
+            texto = ttk.Label(instrucoes, text=instrucao, wraplength=360, justify="left")
+            texto.pack(fill="x", pady=3)
+            texto.bind("<Configure>", lambda evento, label=texto:
+                       label.configure(wraplength=max(1, evento.width)))
         mostrar(atual)
 
     def parar_previa(self):
